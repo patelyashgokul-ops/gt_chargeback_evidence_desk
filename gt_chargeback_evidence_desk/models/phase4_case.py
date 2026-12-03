@@ -174,10 +174,10 @@ class Case(models.Model):
 
     def _phase4_wizard(self, operation, event=None):
         self.ensure_one()
-        self._require_role()
+        self._require_role(manager=operation in ('outcome', 'verify_financial', 'reverse', 'reject', 'settlement', 'settlement_reopen', 'amendment'))
         self.check_access('read')
         return {'type': 'ir.actions.act_window', 'res_model': 'gt.chargeback.operation.wizard', 'view_mode': 'form',
-            'target': 'new', 'context': {'default_case_id': self.id, 'default_operation': operation,
+            'target': 'new', 'context': {'default_case_id': self.id, 'default_operation': operation, 'default_submission_type': 'accept' if self.response_decision == 'accept' else 'contest',
                 'default_package_id': self.current_package_id.id, 'default_currency_id': self.currency_id.id, 'default_event_id': event.id if event else False}}
 
     def action_generate_pack(self):
@@ -253,6 +253,8 @@ class Policy(models.Model):
 
     zip_limit_mb = fields.Integer(default=60, required=True)
     pdf_limit_mb = fields.Integer(default=10, required=True)
+    pdf_business_note = fields.Text(string='Approved PDF business note', help='Captured at approval; renew approval to apply a changed note to a package.')
+    external_index_note = fields.Text(default='Approved evidence documents and factual source references are listed below.', help='Captured at approval; the required evidence index cannot be disabled.')
     export_filename_prefix = fields.Char(default='Chargeback', required=True)
     financial_verification_policy = fields.Text(default='Verify provider cash movements, principal completeness and fee treatment independently. Informational exchange rates do not establish provider settlement values.')
     settlement_user_id = fields.Many2one('res.users', string='Settlement follow-up responsible')
@@ -263,6 +265,12 @@ class Policy(models.Model):
         for p in self:
             if p.settlement_user_id and not authorized_assignee(self.env, p.settlement_user_id, p.company_id):
                 raise ValidationError(_('Settlement responsible must be an authorized chargeback user in this company.'))
+
+    @api.constrains('pdf_business_note', 'external_index_note')
+    def _check_export_notes(self):
+        for p in self:
+            if len(p.pdf_business_note or '') > 2000 or len(p.external_index_note or '') > 2000:
+                raise ValidationError(_('External report and index notes are limited to 2,000 characters each.'))
 
     @api.constrains('export_filename_prefix')
     def _check_export_prefix(self):

@@ -212,6 +212,8 @@ class Pack(models.Model):
                 raise ValidationError(_('Response PDF is invalid or exceeds the configured size limit.'))
             root = re.sub(r'[^\w-]', '_', pack.name) + '/'
             index = 'Dispute: %s\nPackage: %s\n\n' % (ext['dispute'], pack.name)
+            if ext['merchant'].get('external_index_note'):
+                index += ext['merchant']['external_index_note'] + '\n\n'
             for e in ext['evidence']:
                 index += '%s | %s | %s | %s | %s\n' % (e['reference'], e['title'], e['category'], e['date'], e['filename'] or 'Approved facts in response PDF')
             for entry in entries:

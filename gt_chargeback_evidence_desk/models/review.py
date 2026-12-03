@@ -232,6 +232,8 @@ class Review(models.Model):
                 'external_business': {'name': company.name, 'address': company.partner_id.contact_address,
                     'email': company.email, 'phone': company.phone,
                     'original_currency': (case.original_currency_id or case.currency_id).name,
+                    'pdf_business_note': case._policy().pdf_business_note,
+                    'external_index_note': case._policy().external_index_note,
                     'received_at': fields.Datetime.to_string(case.received_at)},
                 'review_version': self.version, 'review_notes': review_notes, 'policy': self.policy_snapshot, 'self_review': self_reason,
                 'approved_by': self.env.uid, 'approved_at': fields.Datetime.to_string(fields.Datetime.now()),

@@ -74,6 +74,18 @@ class Submission(models.Model):
     _sequence_unique = models.Constraint('UNIQUE(case_id, sequence)', 'Submission sequence already exists.')
     _reference_unique = models.UniqueIndex('(company_id, provider_id, external_dispute_id, confirmation_reference) WHERE current AND confirmation_reference IS NOT NULL', 'This external submission reference is already recorded.')
 
+    def action_correct(self):
+        self.ensure_one()
+        self.case_id._require_role(manager=True)
+        self.check_access('read')
+        if not self.current:
+            raise ValidationError(_('Select the current submission record to correct.'))
+        action = self.case_id._phase4_wizard('submission')
+        action['context'].update(default_submission_type='correction', default_corrects_id=self.id,
+            default_actual_at=fields.Datetime.to_string(self.actual_at), default_channel=self.channel,
+            default_confirmation_reference=self.confirmation_reference, default_confirmation_source=self.confirmation_source)
+        return action
+
     @api.model
     def _record(self, case, values, confirmed=False, authorization='', historical=False, evidence=None):
         with self.env.cr.savepoint():
@@ -331,6 +343,12 @@ class FinancialEvent(models.Model):
             case._reset_settlement(reason)
             case._event('financial_rejected' if reject else 'financial_reversed', new=self.name, reason=reason)
             return True
+
+    def action_reverse(self):
+        return self.case_id._phase4_wizard('reverse', event=self)
+
+    def action_reject(self):
+        return self.case_id._phase4_wizard('reject', event=self)
 
     def action_verify(self):
         return self.case_id._phase4_wizard('verify_financial', event=self)

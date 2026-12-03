@@ -256,6 +256,7 @@ class TestPhase4Ui(TestPhase4Http):
                 if(document.querySelector('button[name="action_settlement"]'))throw Error('Agent sees manager settlement action');
                 document.querySelector('button[name="action_generate_pack"]').click();
                 await wait(()=>document.querySelector('.modal [name="preview"]'));
+                if(document.querySelector('.modal [name="operation"] select'))throw Error('Operation must remain fixed for this action');
                 if(!document.querySelector('.modal [name="disclosure"]'))throw Error('Disclosure confirmation missing');
                 if(!document.querySelector('.modal').textContent.includes('hidden metadata'))throw Error('Sensitive-document warning missing');
                 console.log('test successful');
@@ -664,3 +665,23 @@ def test_unrelated_evidence_cannot_enter_approved_manifest(self):
     p=self.pack(c)
     self.assertNotIn(unrelated.id,{e['evidence_id'] for e in p.manifest['approved_revisions']})
 TestPhase4.test_unrelated_evidence_cannot_enter_approved_manifest=test_unrelated_evidence_cannot_enter_approved_manifest
+
+
+def test_browser_manager_financial_actions(self):
+    p=self._pack()
+    e=self.as_user('gt.chargeback.financial.event')._propose(p.case_id,{'event_type':'fee_charge','amount':15,
+        'currency_id':p.case_id.currency_id.id,'event_date':fields.Date.today(),'external_reference':'UI-FINANCIAL',
+        'explanation':'Synthetic provider fee for UI smoke'})
+    action=self.env.ref(MODULE+'.action_p4_financial_event')
+    self.browser_js('/odoo/action-%s/%s'%(action.id,e.id), """
+        (async()=>{const wait=async fn=>{for(let i=0;i<300;i++){if(fn())return;await new Promise(r=>setTimeout(r,100));}throw Error('Financial UI timeout');};
+            await wait(()=>document.querySelector('button[name="action_reject"]'));
+            if(document.querySelector('button[name="action_reverse"]'))throw Error('Unverified event exposes reversal');
+            document.querySelector('button[name="action_reject"]').click();
+            await wait(()=>document.querySelector('.modal [name="operation"]'));
+            if(document.querySelector('.modal [name="operation"] select'))throw Error('Manager operation is editable');
+            if(!document.querySelector('.modal [name="reason"]'))throw Error('Reason missing');
+            console.log('test successful');
+        })().catch(console.error);
+    """,login='cb_manager_a',timeout=120)
+TestPhase4Ui.test_browser_manager_financial_actions=test_browser_manager_financial_actions
