@@ -216,7 +216,8 @@ class Review(models.Model):
         return {'warnings': warnings, 'warning_reason': warning_reason, 'deadline_reason': deadline_reason,
                 'late': bool(late), 'uncertain_deadline': uncertain}
 
-    def _approve(self, self_reason='', warning_reason='', deadline_reason=''):
+    def _approve(self, self_reason='', warning_reason='', deadline_reason='', review_notes=''):
+        review_notes = (review_notes or '').strip()
         self_reason = (self_reason or '').strip()
         warning_reason = (warning_reason or '').strip()
         deadline_reason = (deadline_reason or '').strip()
@@ -227,7 +228,7 @@ class Review(models.Model):
             version = len(case.approval_ids) + 1
             manifest = [line._manifest() for line in self.line_ids.sorted('id') if line.decision == 'accepted']
             payload = {'schema': 1, 'material': self.material_snapshot, 'review': self.id,
-                'review_version': self.version, 'policy': self.policy_snapshot, 'self_review': self_reason,
+                'review_version': self.version, 'review_notes': review_notes, 'policy': self.policy_snapshot, 'self_review': self_reason,
                 'approved_by': self.env.uid, 'approved_at': fields.Datetime.to_string(fields.Datetime.now()),
                 'evidence': manifest, 'exceptions': [e._manifest() for e in self.exception_ids.sorted('id') if e.decision == 'approved'],
                 'decisions': [{'evidence': l.evidence_id.id, 'decision': l.decision, 'notes': l.notes or False,
@@ -241,7 +242,7 @@ class Review(models.Model):
                     'evidence_id': line.evidence_id.id, 'revision': line.evidence_id.revision, 'manifest': line._manifest()})
             self._update_history({'status': 'approved', 'decision': 'approved', 'reviewed_by': self.env.uid,
                 'completed_at': fields.Datetime.now(), 'approval_id': approval.id,
-                'self_review_justification': self_reason, 'warning_acknowledgements': acknowledgements})
+                'notes': review_notes, 'self_review_justification': self_reason, 'warning_acknowledgements': acknowledgements})
             if case.known_source_discrepancy:
                 case._event('source_resolved', reason='Renewed internal review verified current collected source revisions.')
             case._workflow_write({'state': 'approved', 'current_approval_id': approval.id, 'known_source_discrepancy': False})

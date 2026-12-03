@@ -79,7 +79,7 @@ class ReviewWizard(models.TransientModel):
             elif self.action == 'recommend':
                 self.exception_id._recommend(self.reason or '')
             elif self.action == 'approve':
-                self.review_id._approve(self.self_review_reason or '', self.warning_reason or '', self.deadline_reason or '')
+                self.review_id._approve(self.self_review_reason or '', self.warning_reason or '', self.deadline_reason or '', review_notes=self.reason or '')
             elif self.action in ('corrections', 'withdraw'):
                 self.review_id._finish('changes_requested' if self.action == 'corrections' else 'withdrawn',
                     self.reason or '', self.instructions or '', self.responsible_id)

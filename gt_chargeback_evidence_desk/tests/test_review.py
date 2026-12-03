@@ -487,8 +487,10 @@ class TestReview(ChargebackCase):
         review = self.requested()
         review.action_start()
         self.wizard(review.case_id, self.reviewer_a, action='evidence', line_id=review.line_ids.id).action_confirm()
-        self.wizard(review.case_id, self.reviewer_a, action='approve').action_confirm()
+        self.wizard(review.case_id, self.reviewer_a, action='approve', reason='Factual response and evidence reviewed internally').action_confirm()
         self.assertEqual(review.status, 'approved')
+        self.assertEqual(review.notes, 'Factual response and evidence reviewed internally')
+        self.assertEqual(review.approval_id.payload['review_notes'], review.notes)
 
     def test_wizard_cross_case_reference(self):
         review = self.requested()
