@@ -28,7 +28,7 @@ class Case(models.Model):
     totals_acknowledged = fields.Boolean(readonly=True)
     current_package_id = fields.Many2one('gt.chargeback.pack', compute='_compute_external')
     current_package_version = fields.Integer(compute='_compute_external')
-    final_outcome = fields.Selection(OUTCOMES, compute='_compute_final_outcome', search='_search_final_outcome', store=True, index=True)
+    final_outcome = fields.Selection(OUTCOMES, compute='_compute_final_outcome', store=True, index=True)
     submission_status = fields.Selection([('none', 'No recorded submission'), ('recorded', 'External action recorded')], compute='_compute_external')
     latest_submission_at = fields.Datetime(compute='_compute_external')
     original_submission_at = fields.Datetime(compute='_compute_external')

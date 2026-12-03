@@ -507,6 +507,8 @@ class TestPhase5(TestPhase4):
         service=self.as_user('gt.chargeback.case')
         self.assertEqual(dict(service._read_group([],['final_outcome'],['__count'])),{False:1,'won':1})
         self.assertEqual(dict(service._read_group([],['settlement_status'],['__count'])),{'unknown':1,'pending':1})
+        self.assertEqual(len(service.search([('final_outcome','=',False)])),1)
+        self.assertEqual(len(service.search([('final_outcome','!=','won')])),1)
 
     def test_financial_event_drilldowns_reconcile(self):
         c = self.prepared()
