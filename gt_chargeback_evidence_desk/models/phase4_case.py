@@ -1,4 +1,5 @@
 """Case projections and controlled Phase 4 boundaries."""
+from datetime import timedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from .external import OUTCOMES
@@ -124,10 +125,12 @@ class Case(models.Model):
         activities = self.activity_ids.filtered(lambda a: a.activity_type_id == kind)
         if self.settlement_verified:
             activities.action_feedback(feedback=_('Operational settlement verified.'))
-        elif self.state == 'closed' and not activities:
-            user = self._reminder_recipient(self._policy(), 'financial')
+        elif self.state == 'closed' and not activities and self._policy().reminders_enabled and self._policy().financial_followup:
+            policy = self._policy()
+            user = self._reminder_recipient(policy, 'financial')
             if user:
-                self.activity_schedule(activity_type_id=kind.id, user_id=user.id, summary='Verify provider principal and fee settlement')
+                self.activity_schedule(activity_type_id=kind.id, user_id=user.id, summary='Verify provider principal and fee settlement',
+                    date_deadline=self.financial_followup_date or fields.Date.context_today(self) + timedelta(days=policy.financial_interval_days))
 
     def _reset_settlement(self, reason):
         self.ensure_one()

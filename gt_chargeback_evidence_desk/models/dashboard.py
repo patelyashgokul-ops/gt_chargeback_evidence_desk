@@ -126,11 +126,12 @@ class Dashboard(models.AbstractModel):
             'verification': ('Pending Financial Verification', cases.filtered(lambda c: any(e.status == 'unverified' for e in c.financial_event_ids))),
             'conversion': ('Missing Provider Conversions', cases.filtered(lambda c: any(e.conversion_status == 'unavailable' and e.status in ('unverified', 'verified') for e in c.financial_event_ids))),
             'my_cases': ('My Chargebacks', cases.filtered(lambda c: c.user_id == self.env.user)),
+            'collect': ('Collect Evidence — select a preparation case', current.filtered(lambda c: c.state in ('draft', 'collecting'))),
             'my_reviews': ('My Pending Reviews', current.filtered(lambda c: c.reviewer_id == self.env.user and c.review_status in ('pending', 'in_review'))),
         }
         for outcome in ('won', 'lost', 'accepted', 'withdrawn', 'partially_won'):
             groups[outcome] = (outcome.replace('_', ' ').title(), cases.filtered(lambda c: c.final_outcome == outcome))
-        all_open_keys = {'due_soon', 'overdue', 'unknown', 'missing', 'uninitialized', 'clarification', 'pod', 'exceptions', 'rejected', 'discrepancy', 'my_reviews'}
+        all_open_keys = {'due_soon', 'overdue', 'unknown', 'missing', 'uninitialized', 'clarification', 'pod', 'exceptions', 'rejected', 'discrepancy', 'my_reviews', 'collect'}
         cards = [{'key': key, 'label': label, 'count': len(records), 'scope': 'All currently open cases' if key in all_open_keys else 'Selected received-date cohort',
                   'action': self._action(records, label)} for key, (label, records) in groups.items()]
         financial = self._financial(cases)

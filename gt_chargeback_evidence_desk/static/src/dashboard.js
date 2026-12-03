@@ -71,5 +71,7 @@ export class ChargebackDashboard extends Component {
         return this.open({ type: "ir.actions.act_window", res_model: "gt.chargeback.analytics.wizard", views: [[false, "form"]], target: "new", context });
     }
     max(rows) { return Math.max(1, ...rows.map(r => r.count)); }
+    moneyMax(rows) { return Math.max(1, ...rows.map(r => Math.abs(r.amount || 0))); }
+    trendMax(rows) { return Math.max(1, ...rows.flatMap(r => [r.opened, r.closed])); }
 }
 registry.category("actions").add("gt_chargeback_evidence_desk.dashboard", ChargebackDashboard);

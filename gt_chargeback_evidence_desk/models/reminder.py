@@ -158,6 +158,8 @@ class Case(models.Model):
             kind_id = self.env.ref(MODULE + activity_xmlid).id
             # Reuse the Phase 4 settlement follow-up rather than duplicating it.
             activity = self.activity_ids.filtered(lambda a: a.activity_type_id.id == kind_id and a.user_id == user)[:1] if kind == 'financial' else activity
+            if activity:
+                activity.write({'date_deadline': fields.Date.context_today(self), 'summary': summary})
             if not activity:
                 activity = self.activity_schedule(activity_type_id=kind_id,
                     user_id=user.id, summary=summary,
