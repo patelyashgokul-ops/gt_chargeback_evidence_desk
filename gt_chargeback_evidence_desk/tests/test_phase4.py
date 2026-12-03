@@ -636,3 +636,31 @@ def _p4_final_boundaries():
         self.assertEqual(c.net_cash_impact,875.02)
     return {name:value for name,value in locals().items() if name.startswith('test_')}
 for _name,_test in _p4_final_boundaries().items():setattr(TestPhase4,_name,_test)
+
+
+def test_external_closure_active_review_and_outcome_currency(self):
+    r=self.requested();c=r.case_id.with_user(self.manager_a)
+    eur=self.env.ref('base.EUR');eur.active=True
+    vals={'outcome_type':'won','decision_at':fields.Datetime.now(),'source':'Synthetic provider closure',
+        'explanation':'Provider resolved before response','currency_id':eur.id}
+    model=self.as_user('gt.chargeback.outcome',self.manager_a)
+    with self.assertRaises(ValidationError):model._record(c,vals,True)
+    self.assertFalse(c.outcome_ids)
+    vals['currency_id']=c.currency_id.id
+    model._record(c,vals,True)
+    self.assertEqual(c.state,'closed')
+    self.assertEqual(r.status,'withdrawn')
+    self.assertFalse(c.submission_ids)
+TestPhase4.test_external_closure_active_review_and_outcome_currency=test_external_closure_active_review_and_outcome_currency
+
+
+def test_unrelated_evidence_cannot_enter_approved_manifest(self):
+    c=self.approved()
+    unrelated=self.prepared(external_dispute_id='UNRELATED-CASE').evidence_ids
+    original=c.current_approval_id.manifest_ids[:1].manifest
+    with self.assertRaises(ValidationError),self.env.cr.savepoint():
+        self.as_user('gt.chargeback.approval.evidence')._insert_history({'approval_id':c.current_approval_id.id,
+            'evidence_id':unrelated.id,'revision':unrelated.revision,'manifest':original})
+    p=self.pack(c)
+    self.assertNotIn(unrelated.id,{e['evidence_id'] for e in p.manifest['approved_revisions']})
+TestPhase4.test_unrelated_evidence_cannot_enter_approved_manifest=test_unrelated_evidence_cannot_enter_approved_manifest

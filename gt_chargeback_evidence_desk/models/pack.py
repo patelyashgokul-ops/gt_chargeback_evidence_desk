@@ -1,5 +1,6 @@
 """Approved-snapshot exports. No source records or filesystem trees are exported."""
 import hashlib
+from decimal import Decimal
 import io
 import json
 import re
@@ -101,6 +102,9 @@ class Pack(models.Model):
         payload, material = approval.payload, approval.payload['material']
         approved = {r['evidence_id']: r for r in payload['evidence']}
         evidence = []
+        digits = max(0, -Decimal(str(material['currency']['rounding'])).normalize().as_tuple().exponent)
+        currency_name = material['currency']['name']
+        labels = {'out_invoice': 'Customer invoice', 'out_refund': 'Customer credit note'}
         fact_keys = ('reference', 'state', 'order_date', 'total', 'amount', 'currency', 'date', 'status',
             'operation', 'payment_type', 'document_type', 'payment_status', 'completion_date', 'carrier', 'tracking',
             'manual_statement', 'note')
@@ -110,8 +114,18 @@ class Pack(models.Model):
             m = approved[row['id']]
             snapshot = json.loads(row.get('snapshot') or '{}')
             facts = {k: snapshot[k] for k in fact_keys if snapshot.get(k) is not None and snapshot.get(k) is not False}
+            for key in ('amount', 'total'):
+                if key in facts and snapshot.get('currency') == currency_name:
+                    facts[key] = ('{:,.%sf} %%s' % digits).format(facts[key]) % currency_name
+            for key in ('state', 'status', 'operation', 'document_type', 'payment_status'):
+                if key in facts:
+                    facts[key] = labels.get(facts[key], str(facts[key]).replace('_', ' ').capitalize())
             lines = [{k: line[k] for k in ('product', 'quantity', 'uom', 'unit_price', 'amount') if k in line}
                 for line in snapshot.get('lines', [])]
+            for line, source_line in zip(lines, snapshot.get('lines', [])):
+                line['product'] = line.get('product') or source_line.get('internal_reference') or 'Description not captured in approved snapshot'
+                if 'amount' in line and snapshot.get('currency') == currency_name:
+                    line['amount'] = ('{:,.%sf} %%s' % digits).format(line['amount']) % currency_name
             evidence.append({'reference': 'EVID-%03d' % (len(evidence) + 1), 'title': m['title'], 'category': m['category'],
                 'date': m['date'], 'filename': m['filename'], 'size': m['size'], 'facts': facts, 'lines': lines})
         return {'merchant': payload.get('external_business', {}), 'dispute': material['external_dispute_id'],
@@ -120,7 +134,7 @@ class Pack(models.Model):
             'deadline': material['response_deadline'], 'transaction_at': material['transaction_at'],
             'original_amount': material['original_amount'] if material['original_amount_verified'] else 'Unknown',
             'merchant_reference': material['provider_account']['merchant_reference'],
-            'items': [{k: r[k] for k in ('description', 'quantity', 'price')} for r in material['items']],
+            'items': [dict({k: r[k] for k in ('description', 'quantity', 'price')}, original_quantity=r.get('original_quantity') if r.get('quantity_verified') else 'Unknown') for r in material['items']],
             'response': material.get('response_draft') if material['response_decision'] == 'contest' else material.get('accept_explanation'),
             'sections': {k: material.get(k) for k in ('transaction_summary', 'merchant_position', 'communication_summary',
                 'fulfillment_explanation', 'refund_explanation', 'factual_notes')},
@@ -135,6 +149,8 @@ class Pack(models.Model):
                 raise ValidationError(_('Review the complete disclosure preview and confirm all included documents are appropriate for external use.'))
             previous = case.pack_ids.filtered('current')
             if previous and not reason.strip():
+                if previous.approval_id != approval or previous.status != 'generated':
+                    raise ValidationError(_('The current package does not represent this approval. Investigate and authorize a replacement with a reason.'))
                 previous._verify_package_integrity()
                 return previous
             if reason.strip():

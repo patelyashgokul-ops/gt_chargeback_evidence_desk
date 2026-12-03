@@ -178,7 +178,7 @@ class Case(models.Model):
         self.check_access('read')
         return {'type': 'ir.actions.act_window', 'res_model': 'gt.chargeback.operation.wizard', 'view_mode': 'form',
             'target': 'new', 'context': {'default_case_id': self.id, 'default_operation': operation,
-                'default_package_id': self.current_package_id.id, 'default_event_id': event.id if event else False}}
+                'default_package_id': self.current_package_id.id, 'default_currency_id': self.currency_id.id, 'default_event_id': event.id if event else False}}
 
     def action_generate_pack(self):
         return self._phase4_wizard('pack')

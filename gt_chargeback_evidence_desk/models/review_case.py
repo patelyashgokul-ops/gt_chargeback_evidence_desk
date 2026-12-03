@@ -171,7 +171,7 @@ class ReviewCase(models.Model):
             sources={field: sorted(self[field].ids) for field in SOURCE_FIELDS.values()},
             shipment_scope=self.shipment_scope,
             items=[{'id': i.id, 'line': i.sale_line_id.id, 'description': i.description,
-                'quantity': i.disputed_quantity, 'price': self._amount_string(i.unit_price, self.currency_id),
+                'quantity': i.disputed_quantity, 'original_quantity': i.original_quantity, 'quantity_verified': i.quantity_verified, 'price': self._amount_string(i.unit_price, self.currency_id),
                 'discount': i.discount, 'tax': i.tax_description or False} for i in self.item_ids.sorted('id')],
             response_revision=self.response_revision_ids[:1].id,
             checklist=[{'id': l.id, 'code': l.code, 'name': l.name, 'instructions': l.instructions or False,

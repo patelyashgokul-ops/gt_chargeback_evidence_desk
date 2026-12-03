@@ -223,6 +223,8 @@ class TestEvidence(Phase2Case):
         snapshot = json.loads(self.collect(case, self.credit, 'refund').snapshot)
         self.assertEqual(snapshot['document_type'], 'out_refund')
         self.assertIn('not proof', snapshot['note'])
+        self.assertFalse(case.financial_event_ids)
+        self.assertFalse(case.principal_return_known)
 
     def test_authorization_is_not_capture(self):
         self.online_provider.support_manual_capture = 'partial'
@@ -238,6 +240,8 @@ class TestEvidence(Phase2Case):
         case = self.prepared_case()
         case.write({'transaction_ids': [Command.set((self.tx | refund).ids)]})
         self.assertEqual(json.loads(self.collect(case, refund, 'refund').snapshot)['status'], 'refunded')
+        self.assertFalse(case.financial_event_ids)
+        self.assertFalse(case.principal_return_known)
 
     def test_t17_partial_shipments(self):
         case = self.prepared_case()

@@ -198,6 +198,8 @@ class Outcome(models.Model):
             previous = case.outcome_ids.filtered('current')
             if previous and not correction_reason.strip():
                 raise ValidationError(_('A new outcome version requires a correction reason.'))
+            if values.get('currency_id') and values['currency_id'] != case.currency_id.id:
+                raise ValidationError(_('Outcome allocations must be recorded in the dispute currency. Document any foreign-currency decision separately before allocating.'))
             known = bool(values.get('amounts_known'))
             amounts = {k: values.get(k, 0) for k in ('decision_amount', 'recovered_principal', 'unrecovered_principal', 'resolved_principal')}
             if any(not math.isfinite(v) or v < 0 for v in amounts.values()) or (not known and any(amounts.values())):
@@ -214,6 +216,11 @@ class Outcome(models.Model):
                 currency_id=case.currency_id.id, amounts_known=known, confirmed_by=self.env.uid, confirmed_at=fields.Datetime.now(),
                 corrects_id=previous.id, correction_reason=correction_reason, closure_without_submission=not bool(case.submission_ids))
             record = self._insert_history(vals)
+            review = case.current_review_id
+            if review.status in ('pending', 'in_review'):
+                review._update_history({'status': 'withdrawn', 'decision': 'withdrawn', 'reviewed_by': self.env.uid,
+                    'completed_at': fields.Datetime.now(), 'rejection_reason': 'External provider closure: ' + vals['explanation']})
+                case._event('review_withdrawn', new=review.name, reason='Provider closure recorded as ' + record.name)
             case._workflow_write({'state': 'closed', 'closed_at': fields.Datetime.now()})
             case._close_correction_activities()
             if case.current_review_id:
