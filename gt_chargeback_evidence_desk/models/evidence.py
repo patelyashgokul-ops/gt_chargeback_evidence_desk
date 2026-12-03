@@ -21,6 +21,19 @@ from .collection import SOURCE_MODELS
 
 SOURCES = [('odoo', 'Standard Odoo record'), ('report', 'Generated standard Odoo document'),
            ('upload', 'Manual uploaded document'), ('statement', 'Manual factual statement'), ('external', 'External reference')]
+_PDF_VIEW_TOKEN = object()
+
+
+class SaleOrderPdfView(models.Model):
+    _inherit = 'sale.order'
+
+    def _get_edi_builders(self):
+        # Supported sales-report hook: generate a new presentation PDF for the
+        # case without embedding unrelated machine-readable sales data files.
+        # No original document is changed; ordinary sales printing is unchanged.
+        if self.env.context.get('chargeback_pdf_view') is _PDF_VIEW_TOKEN:
+            return []
+        return super()._get_edi_builders()
 
 
 def _pdf_name(value):
@@ -61,8 +74,9 @@ def _validate_pdf_objects(reader):
         if isinstance(node, DictionaryObject):
             if forbidden_keys.intersection(_pdf_name(key) for key in node):
                 raise ValueError('Active or embedded PDF content')
-            if _pdf_name(node.get('/S')) in forbidden_actions or _pdf_name(node.get('/Type')) == '/EmbeddedFile':
-                raise ValueError('Unsupported PDF action or embedded file')
+            action_name, object_type = _pdf_name(node.get('/S')), _pdf_name(node.get('/Type'))
+            if action_name in forbidden_actions or object_type == '/EmbeddedFile':
+                raise ValueError('Unsupported PDF action %s or object type %s' % (action_name, object_type))
             if _pdf_name(node.get('/Subtype')) in ('/RichMedia', '/3D', '/Movie', '/Sound'):
                 raise ValueError('Unsupported embedded PDF media')
             pending.extend(node.values())
@@ -271,14 +285,16 @@ class Evidence(models.Model):
             if existing:
                 return existing
             data, _format = self.env['ir.actions.report'].with_context(
-                report_pdf_no_attachment=True, force_report_rendering=True)._render_qweb_pdf(xmlid, res_ids=source.ids)
+                report_pdf_no_attachment=True, force_report_rendering=True,
+                chargeback_pdf_view=_PDF_VIEW_TOKEN)._render_qweb_pdf(xmlid, res_ids=source.ids)
             if _format != 'pdf':
                 raise ValidationError(_('Configure a working standard Odoo PDF engine before collecting generated PDF documents. Structured snapshots and authorized original documents remain available.'))
             filename, mime = 'document.pdf', 'application/pdf'
         vals = dict(case_id=case.id, category=category, title=title or source.display_name,
                     source_type='report' if report else 'odoo', source_model=source._name, source_res_id=source.id,
                     source_reference=source.display_name, source_modified_at=source.write_date, snapshot=snapshot,
-                    source_description='Explicit authorized Odoo snapshot', evidence_date=fields.Date.context_today(self),
+                    source_description=('Generated standard PDF view; embedded sales data files omitted' if report else 'Explicit authorized Odoo snapshot'),
+                    evidence_date=fields.Date.context_today(self),
                     delivery_id=source.id if source._name == 'stock.picking' else False)
         # Source content identity distinguishes snapshots from selected documents.
         vals['external_reference'] = 'source_attachment:%s' % source_attachment.id if source_attachment else ('standard_report' if report else False)

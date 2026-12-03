@@ -58,7 +58,8 @@ class CollectWizard(models.TransientModel):
     document_source_id = fields.Integer(string='Selected source document record ID')
     document_source = fields.Reference(selection=SOURCE_MODELS, string='Selected Source Record')
     source_attachment_id = fields.Many2one('ir.attachment', string='Selected original attachment')
-    generate_report = fields.Boolean(string='Collect standard PDF for selected source')
+    generate_report = fields.Boolean(string='Collect standard PDF for selected source',
+        help='Generate the standard PDF view without embedded sales data files. The original source remains unchanged.')
     category = fields.Selection(CATEGORIES, default='other', required=True, string='Selected document category')
     checklist_ids = fields.Many2many('gt.chargeback.checklist', check_company=True)
     permission_notice = fields.Text(compute='_compute_notice')

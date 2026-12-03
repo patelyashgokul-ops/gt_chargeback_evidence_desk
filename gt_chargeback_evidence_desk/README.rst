@@ -99,7 +99,10 @@ original sales, accounting or stock record. This intentional boundary enables
 authorized colleagues to prepare evidence for case agents. Only selected
 source documents are copied; source attachments and chatter are not bulk
 copied. Standard PDF generation uses standard report APIs without creating or
-changing a source attachment. A working standard Odoo PDF engine is required.
+changing a source attachment. The generated sales PDF view omits embedded
+machine-readable sales files through the supported report builder hook; original
+files and ordinary sales printing are unchanged. A working standard Odoo PDF
+engine is required.
 
 Authorization is distinct from completed payment. Pending/failed payments
 are never called successful. Accounting and transaction representations are

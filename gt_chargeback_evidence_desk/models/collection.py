@@ -193,8 +193,23 @@ class CollectionCase(models.Model):
             raise ValidationError(_('Use Change Reason with confirmation and a justification to preserve checklist history.'))
         if {'order_id', 'partner_id', 'currency_id'}.intersection(vals):
             for case in self:
-                if case.evidence_ids and any(k in vals and vals[k] != case[k].id for k in ('order_id', 'partner_id', 'currency_id')):
-                    raise ValidationError(_('Customer, order and currency are fixed once evidence has been collected.'))
+                if case.with_context(active_test=False).evidence_ids:
+                    for field in ('order_id', 'partner_id', 'currency_id'):
+                        if field not in vals or vals[field] == case[field].id:
+                            continue
+                        # A merchant may upload the dispute notice before
+                        # identifying its original order/customer. Initial
+                        # authorized links remain possible; historical identity
+                        # and currency cannot then be replaced, even if every
+                        # evidence revision has been superseded.
+                        if field in ('order_id', 'partner_id') and not case[field]:
+                            continue
+                        if field == 'partner_id' and vals[field]:
+                            partner = self.env['res.partner'].browse(vals[field])
+                            partner.check_access('read')
+                            if partner.commercial_partner_id == case.partner_id.commercial_partner_id:
+                                continue
+                        raise ValidationError(_('Collected evidence protects the established customer, order and currency. Initial authorized customer/order links are still allowed.'))
         before = {(c.id, f): c[f].ids for c in self for f in SOURCE_FIELDS.values()}
         result = super().write(vals)
         if set(SOURCE_FIELDS.values()).union({'partner_id', 'currency_id', 'transaction_reference'}).intersection(vals):

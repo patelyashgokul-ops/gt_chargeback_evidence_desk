@@ -798,6 +798,19 @@ class TestEvidence(Phase2Case):
                 'disputed_amount': 850, 'external_dispute_id': 'DSP-CONTEXT-COMMAND'})
         self.assertTrue(self.invoice.exists())
 
+    def test_initial_order_link_after_manual_notice(self):
+        case = self.new_case().with_user(self.source_agent)
+        self.upload(case, category='communication')
+        case.write({'partner_id': self.partner.id, 'order_id': self.order.id})
+        self.assertEqual(case.order_id.id, self.order.id)
+        self.assertEqual(case.evidence_count, 1)
+
+    def test_superseded_history_still_protects_currency(self):
+        case = self.new_case()
+        self.upload(case).action_supersede()
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            case.write({'currency_id': self.eur.id})
+
     def test_unrelated_attachment_injection(self):
         case = self.prepared_case()
         original = self.env['ir.attachment'].create({'name': 'file.pdf', 'raw': self.pdf,
