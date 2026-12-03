@@ -113,6 +113,7 @@ class Case(models.Model):
             # Controlled elevation updates only these already-authorized ledger
             # rows when an agent revises a deadline or completes preparation.
             record.sudo()._update_history({'status': status})
+            record.case_id._event('reminder_superseded', new=record.kind + ':' + record.threshold)
 
     def _retire_response_reminders(self):
         for c in self:
@@ -172,9 +173,12 @@ class Case(models.Model):
                       {'user_id': user.id or False, 'at': fields.Datetime.to_string(now)}]}
         if previous:
             previous._update_history(values)
+            self._event('reminder_reassigned', new=kind + ':' + threshold)
         else:
             history._insert_history(dict(values, case_id=self.id, key=key, revision=revision, kind=kind,
                 threshold=threshold, deadline=self.response_deadline))
+            self._event('reminder_created', new=kind + ':' + threshold,
+                        reason='Internal automation; no external provider action or financial transaction.')
 
     def _process_reminders(self, now):
         self.ensure_one()

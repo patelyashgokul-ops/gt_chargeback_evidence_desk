@@ -1,4 +1,4 @@
-Chargeback Evidence Desk - Phase 2
+Chargeback Evidence Desk - Phase 5
 ========================================
 
 Publisher: Golok Technology. Support: patelyash.gokul@gmail.com.
@@ -12,15 +12,18 @@ Manual provider account profiles, internal dispute classifications, evidence
 preparation templates, company policy, dispute intake, deadline queues and an
 append-only business timeline, controlled business-record collection, immutable
 evidence revisions, case-specific checklist snapshots and factual merchant
-response revisions. Only draft, collecting and justified manager
-cancellation are implemented. Reserved later states cannot be imported or
-written directly. There are no provider connections or scheduled reminders.
+response revisions, independent approval, preserved PDF/ZIP packages, manual
+external submission and outcomes, verified financial tracking, operational
+dashboards, secure management reporting and internal deadline reminders.
+Workflow state and protected history cannot be imported or written directly.
+There are no payment provider connections.
 
 Install, grant Chargeback Manager to a trusted internal configuration user,
 configure provider accounts and Company Policy, then grant Agent/Reviewer
 roles as appropriate. Agents can edit draft and collecting cases in their
 allowed companies. Only managers can reassign cases or cancel with a reason.
-Reviewers currently inherit Agent capabilities; no approval action exists yet.
+Reviewers inherit Agent capabilities and independently review exact evidence
+revisions. Managers control exceptions and verified financial settlement.
 
 Financial and deadline conventions
 ----------------------------------
@@ -195,7 +198,7 @@ payload remains unchanged. Check Approval Readiness detects known material
 source differences and verifies integrity before future Phase 4 pack use.
 Unknown/unverified/overdue deadlines require manager risk acknowledgement.
 
-Phase 3 provided the review foundation. Phase 4 extends it with PDF/ZIP packages and manually recorded external facts. Scheduled reminders and provider API operations remain excluded. Development evidence and the snapshot format are
+Phase 3 provided the review foundation. Phase 4 extends it with PDF/ZIP packages and manually recorded external facts. Phase 5 adds internal reminders; provider API operations remain excluded. Development evidence and the snapshot format are
 under .test/048_chargeback_evidence_desk/phase_03/.
 
 
@@ -296,3 +299,26 @@ A corrected financial event may retain the real provider identifier after its
 related original is reversed/rejected; only one active event for that provider
 identifier can exist. Original amounts, actor/time and verification remain in
 history.
+
+
+Phase 5 - operational dashboard and internal reminders
+------------------------------------------------------
+The dashboard is the application landing page. It validates filters server-side,
+retains all-open urgent queues outside the received-date reporting cohort, uses
+currency-safe verified financial totals, and links exact contributing records.
+Company policy controls internal deadline, missing evidence, submission, reviewer
+and financial follow-up. Protected history and case locking prevent duplicate
+reminders. Operational closure does not fabricate recovered funds.
+
+Managers can generate a real internal management PDF and focused safe UTF-8 CSVs.
+Graph/pivot case-count analysis avoids invalid mixed-currency sum measures.
+Reason labels retain a case/approval classification snapshot. Stored outcome and
+settlement projections support grouping without writes during dashboard reads.
+
+See USER_GUIDE.rst for the complete functional draft, supported scope limits,
+financial definitions, role/company behavior and troubleshooting. Phase 5
+development evidence, commands, traceability, actual test counts and known
+limitations are in .test/048_chargeback_evidence_desk/phase_05/REPORT.rst.
+The optional synthetic dataset is explicitly restricted to the isolated test
+namespace and is never loaded automatically into a customer database.
+Phase 6 store materials, customer packaging and release approval remain pending.

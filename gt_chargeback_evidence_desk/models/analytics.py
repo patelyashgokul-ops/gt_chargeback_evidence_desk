@@ -18,7 +18,7 @@ class ReportWizard(models.TransientModel):
     _name = 'gt.chargeback.analytics.wizard'
     _description = 'Internal operational chargeback reporting'
 
-    company_id = fields.Many2one('res.company', default=lambda s: s.env.company)
+    company_id = fields.Many2one('res.company', required=True, default=lambda s: s.env.company)
     provider_id = fields.Many2one('gt.chargeback.provider')
     user_id = fields.Many2one('res.users', string='Responsible user')
     reason_id = fields.Many2one('gt.chargeback.reason')
@@ -28,6 +28,11 @@ class ReportWizard(models.TransientModel):
                                     ('financial', 'Financial Recovery'), ('provider', 'Provider Summary'), ('reason', 'Reason Summary'), ('outcome', 'Outcome Summary')], default='register', required=True)
     export_file = fields.Binary(readonly=True, attachment=False)
     export_filename = fields.Char(readonly=True)
+
+    def write(self, vals):
+        if set(vals) & {'company_id', 'provider_id', 'user_id', 'reason_id', 'date_from', 'date_to', 'export_kind'}:
+            vals = dict(vals, export_file=False, export_filename=False)
+        return super().write(vals)
 
     def _filters(self):
         self.ensure_one()

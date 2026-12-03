@@ -28,7 +28,7 @@ class Case(models.Model):
     totals_acknowledged = fields.Boolean(readonly=True)
     current_package_id = fields.Many2one('gt.chargeback.pack', compute='_compute_external')
     current_package_version = fields.Integer(compute='_compute_external')
-    final_outcome = fields.Selection(OUTCOMES, compute='_compute_external', search='_search_final_outcome')
+    final_outcome = fields.Selection(OUTCOMES, compute='_compute_final_outcome', search='_search_final_outcome', store=True, index=True)
     submission_status = fields.Selection([('none', 'No recorded submission'), ('recorded', 'External action recorded')], compute='_compute_external')
     latest_submission_at = fields.Datetime(compute='_compute_external')
     original_submission_at = fields.Datetime(compute='_compute_external')
@@ -45,7 +45,7 @@ class Case(models.Model):
     principal_return_known = fields.Boolean(compute='_compute_financial')
     fees_known = fields.Boolean(compute='_compute_financial')
     financial_warning = fields.Text(compute='_compute_financial')
-    settlement_status = fields.Selection([(v, v.replace('_', ' ').title()) for v in ('unknown', 'pending', 'partially_verified', 'verified')], compute='_compute_financial')
+    settlement_status = fields.Selection([(v, v.replace('_', ' ').title()) for v in ('unknown', 'pending', 'partially_verified', 'verified')], compute='_compute_settlement_status', store=True, index=True)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -77,6 +77,10 @@ class Case(models.Model):
             c.original_submission_at = current[:1].actual_at
             c.latest_submission_at = current[-1:].actual_at
             c.deadline_compliance = current[-1:].compliance
+
+    @api.depends('outcome_ids.current', 'outcome_ids.outcome_type')
+    def _compute_final_outcome(self):
+        for c in self:
             c.final_outcome = c.outcome_ids.filtered('current')[:1].outcome_type
 
     def _search_final_outcome(self, operator, value):
@@ -103,7 +107,12 @@ class Case(models.Model):
             unusual = c.currency_id.compare_amounts(c.principal_returned, c.principal_debited) > 0 or c.net_fees < 0 or c.principal_debited > c.disputed_amount
             c.financial_warning = ('Unusual financial totals require manager review. ' if unusual else '') + (
                 '' if c.settlement_verified else 'Operational recorded cash impact only. Settlement incomplete; missing amounts remain unknown. No final realized loss is available.')
-            c.settlement_status = 'verified' if c.settlement_verified else 'partially_verified' if events else 'pending' if c.financial_event_ids or c.outcome_ids else 'unknown'
+
+    @api.depends('settlement_verified', 'financial_event_ids.status', 'financial_event_ids.conversion_status', 'outcome_ids')
+    def _compute_settlement_status(self):
+        for c in self:
+            verified = c.financial_event_ids.filtered(lambda e: e.status == 'verified' and e.conversion_status != 'unavailable')
+            c.settlement_status = 'verified' if c.settlement_verified else 'partially_verified' if verified else 'pending' if c.financial_event_ids or c.outcome_ids else 'unknown'
 
     def _verified_financial_components(self, company_currency=False):
         """One authoritative movement formula for both verified currency bases."""

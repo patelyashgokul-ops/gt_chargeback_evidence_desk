@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
+from odoo.fields import Domain
 
 MODULE = 'gt_chargeback_evidence_desk.'
 LIMIT = 5000
@@ -270,6 +271,7 @@ class DashboardCase(models.Model):
 
     disputed_amount = fields.Monetary(aggregator=None)
     report_reason_name = fields.Char(readonly=True, copy=False, string='Reason classification snapshot')
+    due_today = fields.Boolean(compute='_compute_due_today', search='_search_due_today')
     dashboard_ready = fields.Boolean(compute='_compute_dashboard_flags', search='_search_dashboard_ready', string='Current Package Ready')
     dashboard_missing = fields.Boolean(compute='_compute_dashboard_flags', search='_search_dashboard_missing', string='Unresolved Mandatory Evidence')
 
@@ -280,7 +282,7 @@ class DashboardCase(models.Model):
             raise AccessError(_('Reason reporting snapshots are managed internally.'))
         prepared = []
         for vals in vals_list:
-            reason = self.env['gt.chargeback.reason'].browse(vals.get('reason_id')).exists()
+            reason = self.env['gt.chargeback.reason'].browse(vals.get('reason_id', self.env.context.get('default_reason_id'))).exists()
             if reason:
                 reason.check_access('read')
             prepared.append(dict(vals, report_reason_name=reason.name or 'Unclassified'))
@@ -300,11 +302,34 @@ class DashboardCase(models.Model):
         self.ensure_one()
         return self.report_reason_name or (self.current_approval_id.payload or {}).get('material', {}).get('reason', {}).get('name') or self.reason_id.name or 'Unclassified'
 
+    def _review_material(self):
+        material = super()._review_material()
+        material['reason']['name'] = self._report_reason()
+        return material
+
     def _compute_dashboard_flags(self):
         service = self.env['gt.chargeback.dashboard']
         for c in self:
             c.dashboard_ready = c._dashboard_package_ready()
             c.dashboard_missing = c.state in OPEN and bool(service._missing(c))
+
+    def _compute_due_today(self):
+        now = fields.Datetime.now()
+        today = fields.Datetime.context_timestamp(self, now).date()
+        for c in self:
+            c.due_today = bool(c.state in OPEN and c.state != 'submitted' and c.deadline_verified and c.response_deadline and
+                              fields.Datetime.context_timestamp(self, c.response_deadline).date() == today)
+
+    def _search_due_today(self, operator, value):
+        if operator not in ('=', '!=') or type(value) is not bool:
+            raise ValidationError(_('Use a boolean Due Today filter.'))
+        zone = ZoneInfo(self.env.context.get('tz') or self.env.user.tz or 'UTC')
+        today = fields.Datetime.context_timestamp(self, fields.Datetime.now()).date()
+        start, end = [datetime.combine(day, time.min, tzinfo=zone).astimezone(ZoneInfo('UTC')).replace(tzinfo=None)
+                      for day in (today, today + timedelta(days=1))]
+        domain = Domain.AND([Domain('state', 'in', [s for s in OPEN if s != 'submitted']), Domain('deadline_verified', '=', True),
+                             Domain('response_deadline', '>=', start), Domain('response_deadline', '<', end)])
+        return domain if (operator == '=') == value else ~domain
 
     def _search_dashboard_flag(self, operator, value, flag):
         self._require_role()
@@ -325,9 +350,16 @@ class DashboardCase(models.Model):
         """Lightweight indicators only; full verification stays at controlled boundaries."""
         self.ensure_one()
         approval, package = self.current_approval_id, self.current_package_id
-        return bool(self.state in ('approved', 'pack_ready') and approval.status == 'current'
+        eligible = bool(self.state in ('approved', 'pack_ready') and approval.status == 'current'
                     and not self.known_source_discrepancy and package.current and package.status == 'generated'
                     and package.approval_id == approval and approval.payload.get('external_business', {}).get('name'))
+        if not eligible:
+            return False
+        from .review import digest
+        # Metadata fingerprints and source write timestamps are lightweight;
+        # no attachment contents or binary checksums are recomputed here.
+        return digest(self._review_material()) == digest(approval.payload.get('material')) and not any(
+            e.source_changed or e.source_access_limited for e in self.evidence_ids.filtered('active'))
 
 
 class PackageVerification(models.Model):
