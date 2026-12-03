@@ -23,16 +23,16 @@ SOURCES = [('odoo', 'Standard Odoo record'), ('report', 'Generated standard Odoo
            ('upload', 'Manual uploaded document'), ('statement', 'Manual factual statement'), ('external', 'External reference')]
 
 
-def validate_file(data, filename, mimetype, limit):
+def validate_file(data, filename, mimetype, limit, translate):
     if not isinstance(data, bytes) or not data or len(data) > limit:
-        raise ValidationError(_('The file must be non-empty and within the configured upload limit.'))
+        raise ValidationError(translate('The file must be non-empty and within the configured upload limit.'))
     # A single extension prevents ambiguous executable double extensions.
     if not filename or not re.fullmatch(r'[\w ()-]{1,150}\.(pdf|png|jpg|jpeg)', filename, flags=re.IGNORECASE):
-        raise ValidationError(_('Use a safe filename with a single PDF, PNG or JPEG extension.'))
+        raise ValidationError(translate('Use a safe filename with a single PDF, PNG or JPEG extension.'))
     ext = filename.rsplit('.', 1)[1].lower()
     expected = {'pdf': 'application/pdf', 'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg'}[ext]
     if mimetype and mimetype != expected:
-        raise ValidationError(_('The declared MIME type does not match the file extension.'))
+        raise ValidationError(translate('The declared MIME type does not match the file extension.'))
     try:
         if ext == 'pdf':
             if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-2048:]:
@@ -53,7 +53,7 @@ def validate_file(data, filename, mimetype, limit):
                         raise ValueError('Image format or resolution')
                     image.verify()
     except Exception as exc:
-        raise ValidationError(_('The document has an invalid, unsupported or unsafe structure.')) from exc
+        raise ValidationError(translate('The document has an invalid, unsupported or unsafe structure.')) from exc
     return expected
 
 
@@ -155,7 +155,8 @@ class Evidence(models.Model):
                 status = 'payment_method_validation_only'
             result.update(reference=source.reference, provider_reference=source.provider_reference,
                           date=str(source.create_date), amount=source.amount, currency=source.currency_id.name,
-                          status=status, operation=source.operation, method=source.payment_method_id.name,
+                          status=status, operation=source.operation,
+                          method=source.payment_method_id.name if source.payment_method_id.has_access('read') else False,
                           accounting_payment_id=source.payment_id.id, source_transaction_id=source.source_transaction_id.id,
                           order_ids=source.sale_order_ids.ids, invoice_ids=source.invoice_ids.ids,
                           note='Authorization is not capture; pending and failed transactions are not successful payments.')
@@ -185,12 +186,18 @@ class Evidence(models.Model):
     def _collect_source(self, case, source, category, title=None, previous=None, source_attachment=None, report=False):
         case._editable()
         case._validate_source(source)
+        if category == 'delivery' and not source_attachment:
+            raise ValidationError(_('An Odoo stock record or generated delivery slip is not proof of customer receipt. Select a genuine POD source document or upload it.'))
+        if report and source_attachment:
+            raise ValidationError(_('Choose either a source attachment or a standard report for each collection operation.'))
         snapshot = self._source_values(case, source)
         data, filename, mime = None, None, None
         if source_attachment:
             source_attachment.check_access('read')
             if source_attachment.res_model != source._name or source_attachment.res_id != source.id or source_attachment.type != 'binary' or source_attachment.res_field:
                 raise ValidationError(_('Select an accessible original document attached to the selected source record.'))
+            if source_attachment.company_id and source_attachment.company_id != case.company_id:
+                raise ValidationError(_('The source attachment belongs to a different company.'))
             # The original attachment is never moved or modified.
             raw = source_attachment.raw
             data = raw.content if hasattr(raw, 'content') else raw
@@ -216,7 +223,7 @@ class Evidence(models.Model):
         vals['external_reference'] = 'source_attachment:%s' % source_attachment.id if source_attachment else ('standard_report' if report else False)
         return self._insert(case, vals, data, filename, mime, previous=previous)
 
-    def _upload(self, case, values, data, filename, mimetype=None):
+    def _upload(self, case, values, data, filename, mimetype=None, previous=None):
         case._editable()
         allowed = {'category', 'title', 'description', 'evidence_date', 'source_description', 'delivery_id', 'tracking_reference', 'verification_notes'}
         if set(values) - allowed:
@@ -225,18 +232,37 @@ class Evidence(models.Model):
             raise ValidationError(_('A factual title and original source description are required.'))
         if values.get('delivery_id'):
             case._validate_source(self.env['stock.picking'].browse(values['delivery_id']))
-        return self._insert(case, dict(values, case_id=case.id, source_type='upload'), data, filename, mimetype)
+        return self._insert(case, dict(values, case_id=case.id, source_type='upload'), data, filename, mimetype, previous=previous)
+
+    def _statement(self, case, values, source_type, statement, reference):
+        case._editable()
+        if source_type not in ('statement', 'external') or values.get('category') == 'delivery':
+            raise ValidationError(_('Use a genuine document for POD. Manual statements and external references must be identified as such.'))
+        if not (statement or '').strip() or len(statement) > 50000 or len(reference or '') > 1000:
+            raise ValidationError(_('Enter a factual statement of at most 50,000 characters and a reference of at most 1,000 characters.'))
+        if source_type == 'external' and not (reference or '').strip():
+            raise ValidationError(_('Enter an informational external reference.'))
+        vals = {k: v for k, v in values.items() if k in {'title', 'category', 'evidence_date', 'source_description', 'verification_notes'}}
+        vals.update(case_id=case.id, source_type=source_type, description=statement, external_reference=reference,
+                    snapshot=json.dumps({'manual_statement': statement, 'reference': reference, 'verified_odoo_source': False}, sort_keys=True))
+        return self._insert(case, vals)
 
     def _insert(self, case, vals, data=None, filename=None, mimetype=None, previous=None):
         case._editable()  # Parent row lock serializes quota and duplicate checks.
+        case._touch_evidence()
+        if previous:
+            previous.check_access('write')
+            if previous.case_id != case or not previous.active or previous.category != vals.get('category'):
+                raise ValidationError(_('Only an active evidence revision in the same case and category may be superseded.'))
         if vals.get('category') not in dict(CATEGORIES):
             raise ValidationError(_('Choose a valid evidence category.'))
         policy = self.env['gt.chargeback.policy'].search([('company_id', '=', case.company_id.id)], limit=1)
         file_limit = (policy.upload_limit_mb or 10) * 1024 * 1024
         quota = (policy.case_storage_limit_mb or 50) * 1024 * 1024
+        history_quota = (policy.case_history_limit_mb or 250) * 1024 * 1024
         checksum = None
         if data is not None:
-            mimetype = validate_file(data, filename, mimetype, file_limit)
+            mimetype = validate_file(data, filename, mimetype, file_limit, self.env._)
             checksum = hashlib.sha256(data).hexdigest()
         identity = checksum if data is not None else '%s:%s:%s:%s:%s' % (
             vals.get('category'), vals.get('source_model'), vals.get('source_res_id'), vals.get('external_reference'), vals.get('snapshot'))
@@ -250,14 +276,18 @@ class Evidence(models.Model):
             used = sum(case.evidence_ids.filtered('active').mapped('file_size'))
             if used + len(data) - (previous.file_size if previous and previous.active else 0) > quota:
                 raise ValidationError(_('The active evidence storage limit for this case would be exceeded.'))
+            all_evidence = self.with_context(active_test=False).search([('case_id', '=', case.id)])
+            if sum(all_evidence.mapped('file_size')) + len(data) > history_quota:
+                raise ValidationError(_('The retained evidence storage limit for this case would be exceeded, including superseded revisions.'))
         vals.update(collected_at=fields.Datetime.now(), collected_by=self.env.uid, checksum=checksum,
                     fingerprint=fingerprint, original_filename=filename, mimetype=mimetype,
                     file_size=len(data) if data is not None else 0, verification_status='unverified',
                     revision=previous.revision + 1 if previous else 1, previous_id=previous.id if previous else False,
                     name='CB-E/%s/%s' % (case.id, fingerprint[:16]))
-        evidence = super(Evidence, self).create(vals)
+        clean = self.with_context({k: v for k, v in self.env.context.items() if not k.startswith('default_')})
+        evidence = super(Evidence, clean).create(vals)
         if data is not None:
-            attachment = self.env['ir.attachment']._create_evidence_file(evidence, data, filename, mimetype)
+            attachment = evidence.env['ir.attachment']._create_evidence_file(evidence, data, filename, mimetype)
             super(Evidence, evidence).write({'attachment_id': attachment.id})
         if previous:
             previous._supersede()

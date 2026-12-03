@@ -37,7 +37,7 @@ class Checklist(models.Model):
     @api.depends('evidence_ids.active', 'evidence_ids.verification_status', 'category', 'not_applicable',
                  'applicability_reason', 'mandatory', 'case_id.evidence_ids.active',
                  'case_id.evidence_ids.category', 'case_id.evidence_ids.delivery_id',
-                 'case_id.evidence_ids.verification_status', 'evidence_ids.delivery_id')
+                 'case_id.evidence_ids.verification_status', 'evidence_ids.delivery_id', 'case_id.shipment_scope')
     def _compute_status(self):
         for line in self:
             evidence = line.with_context(active_test=False).evidence_ids
@@ -51,9 +51,11 @@ class Checklist(models.Model):
             elif evidence.filtered(lambda e: e.active and e.verification_status == 'attention'):
                 line.status = 'attention'
             elif line.category == 'delivery':
-                shipments = line.case_id.evidence_ids.filtered(lambda e: e.active and e.category == 'shipment' and e.delivery_id)
+                import json
+                shipments = line.case_id.evidence_ids.filtered(lambda e: e.active and e.category == 'shipment' and e.delivery_id and not json.loads(e.snapshot or '{}').get('return_of'))
                 covered = set(eligible.filtered(lambda e: e.category == 'delivery').mapped('delivery_id').ids)
-                line.status = 'collected' if shipments and set(shipments.mapped('delivery_id').ids) <= covered else 'attention'
+                expected = set(shipments.mapped('delivery_id').ids) | {p['id'] for p in line.case_id.shipment_scope or [] if not p['return_of']}
+                line.status = 'collected' if expected and expected <= covered else 'attention'
             else:
                 line.status = 'collected'
 
@@ -64,7 +66,8 @@ class Checklist(models.Model):
     def _snapshot(self, case, template, revision):
         case._editable()
         template.check_access('read')
-        return super(Checklist, self).create(dict(case_id=case.id, template_id=template.id, code=template.code,
+        clean = self.with_context({k: v for k, v in self.env.context.items() if not k.startswith('default_')})
+        return super(Checklist, clean).create(dict(case_id=case.id, template_id=template.id, code=template.code,
             name=template.name, instructions=template.instructions, category=template.category,
             mandatory=template.mandatory, sequence=template.sequence, revision=revision))
 
@@ -115,7 +118,7 @@ class Completeness(models.Model):
     duplicate_payment_warning = fields.Char(compute='_compute_completeness')
 
     @api.depends('checklist_revision', 'checklist_ids.status', 'checklist_ids.mandatory', 'checklist_ids.current',
-                 'evidence_ids.active', 'evidence_ids.verification_status', 'evidence_ids.delivery_id', 'evidence_ids.snapshot')
+                 'evidence_ids.active', 'evidence_ids.verification_status', 'evidence_ids.delivery_id', 'evidence_ids.snapshot', 'shipment_scope')
     def _compute_completeness(self):
         # Relational prefetch batches these reads for all cases. No source-model
         # queries, PDF generation or sudo are used to display case summaries.
@@ -138,7 +141,9 @@ class Completeness(models.Model):
                               'attention' if case.attention_count else 'incomplete' if case.missing_count else 'complete')
             shipments = evidence.filtered(lambda e: e.category == 'shipment' and e.delivery_id and not json.loads(e.snapshot or '{}').get('return_of'))
             covered = set(evidence.filtered(lambda e: e.category == 'delivery' and e.verification_status != 'attention').mapped('delivery_id').ids)
-            case.missing_pod = '\n'.join(e.source_reference or e.title for e in shipments if e.delivery_id.id not in covered)
+            expected = {p['id']: p['reference'] for p in case.shipment_scope or [] if not p['return_of']}
+            expected.update({e.delivery_id.id: e.source_reference or e.title for e in shipments})
+            case.missing_pod = '\n'.join(name for ident, name in expected.items() if ident not in covered)
             tx_payment_ids, accounting_ids = set(), set()
             for e in evidence.filtered(lambda e: e.source_model in ('payment.transaction', 'account.payment')):
                 values = json.loads(e.snapshot or '{}')

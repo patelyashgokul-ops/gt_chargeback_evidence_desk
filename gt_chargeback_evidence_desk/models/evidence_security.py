@@ -27,7 +27,8 @@ class Attachment(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        if any(v.get('res_model') == 'gt.chargeback.evidence' or v.get('chargeback_evidence_id') for v in vals_list):
+        if any(v.get('res_model', self.env.context.get('default_res_model')) == 'gt.chargeback.evidence'
+               or v.get('chargeback_evidence_id', self.env.context.get('default_chargeback_evidence_id')) for v in vals_list):
             raise AccessError(_('Evidence files can only be created through validated evidence collection.'))
         return super().create(vals_list)
 

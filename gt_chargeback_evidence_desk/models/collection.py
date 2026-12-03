@@ -25,11 +25,13 @@ class CollectionCase(models.Model):
     payment_ids = fields.Many2many('account.payment', 'gt_cb_case_payment_rel', check_company=True, copy=False)
     invoice_ids = fields.Many2many('account.move', 'gt_cb_case_invoice_rel', check_company=True, copy=False)
     picking_ids = fields.Many2many('stock.picking', 'gt_cb_case_picking_rel', check_company=True, copy=False)
+    shipment_scope = fields.Json(readonly=True, copy=False, default=list)
     item_ids = fields.One2many('gt.chargeback.item', 'case_id', copy=False)
     evidence_ids = fields.One2many('gt.chargeback.evidence', 'case_id', readonly=True)
     checklist_ids = fields.One2many('gt.chargeback.checklist', 'case_id', readonly=True)
     checklist_revision = fields.Integer(default=0, readonly=True, copy=False)
     checklist_reason_id = fields.Many2one('gt.chargeback.reason', readonly=True, copy=False)
+    evidence_epoch = fields.Integer(default=0, readonly=True, copy=False)
     response_draft = fields.Text()
     transaction_summary = fields.Text()
     merchant_position = fields.Text()
@@ -37,6 +39,7 @@ class CollectionCase(models.Model):
     fulfillment_explanation = fields.Text()
     refund_explanation = fields.Text()
     factual_notes = fields.Text()
+    response_revision_ids = fields.One2many('gt.chargeback.response', 'case_id', readonly=True)
     item_amount = fields.Monetary(compute='_compute_item_amount')
     amount_warning = fields.Char(compute='_compute_item_amount')
 
@@ -106,27 +109,51 @@ class CollectionCase(models.Model):
                 tx.check_access('read')
                 if source not in (tx.sale_order_ids | tx.source_transaction_id.sale_order_ids):
                     raise ValidationError(_('The order does not match an original linked transaction.'))
+        if source._name == 'sale.order' and self.transaction_reference and self.env['payment.transaction'].has_access('read'):
+            originals = self.env['payment.transaction'].search([
+                ('company_id', '=', self.company_id.id), '|',
+                ('reference', '=', self.transaction_reference), ('provider_reference', '=', self.transaction_reference)])
+            if originals and not any(source in (tx.sale_order_ids | tx.source_transaction_id.sale_order_ids) for tx in originals):
+                raise ValidationError(_('The order does not match the accessible original transaction identified by this case.'))
         return source
 
-    @api.constrains('order_id', 'transaction_ids', 'payment_ids', 'invoice_ids', 'picking_ids', 'partner_id', 'currency_id')
+    @api.constrains('order_id', 'transaction_ids', 'payment_ids', 'invoice_ids', 'picking_ids', 'partner_id', 'currency_id', 'transaction_reference')
     def _validate_source_links(self):
         for case in self:
             for model, field in SOURCE_FIELDS.items():
                 for source in case[field]:
                     case._validate_source(source)
+            if case.transaction_ids and case.transaction_reference:
+                refs = set()
+                for transaction in case.transaction_ids:
+                    refs.update(filter(None, [transaction.reference, transaction.provider_reference,
+                        transaction.source_transaction_id.reference, transaction.source_transaction_id.provider_reference]))
+                if case.transaction_reference not in refs:
+                    raise ValidationError(_('The selected transactions do not include the case original transaction reference.'))
 
     @api.model_create_multi
     def create(self, vals_list):
-        forbidden = {'checklist_revision', 'checklist_reason_id', 'evidence_ids', 'checklist_ids'}
+        forbidden = {'checklist_revision', 'checklist_reason_id', 'evidence_ids', 'checklist_ids', 'response_revision_ids', 'shipment_scope', 'evidence_epoch'}
         if any(forbidden.intersection(v) for v in vals_list):
             raise AccessError(_('Evidence and checklist history are controlled by collection actions.'))
-        cases = super().create(vals_list)
+        # Context defaults are user input too. Force all history-owned values.
+        prepared = [dict(v, checklist_revision=0, checklist_reason_id=False, evidence_ids=[], checklist_ids=[],
+                         response_revision_ids=[], shipment_scope=[], evidence_epoch=0) for v in vals_list]
+        cases = super().create(prepared)
+        # Odoo 20 executes @constrains under sudo. Access authorization must also
+        # run explicitly on the caller's original environment.
+        cases._validate_source_links()
         for case in cases:
             case._audit_links({})
+            if any(case[f] for f in RESPONSES):
+                case._record_response_revision()
         return cases
 
     def _audit_links(self, before):
         for case in self:
+            if set(case.picking_ids.ids) != set(before.get((case.id, 'picking_ids'), [])):
+                scope = [{'id': p.id, 'reference': p.name, 'return_of': p.return_id.id} for p in case.picking_ids]
+                super(CollectionCase, case).write({'shipment_scope': scope})
             for model, field in SOURCE_FIELDS.items():
                 for source in case[field].filtered(lambda s: s.id not in before.get((case.id, field), [])):
                     event = {'sale.order': 'order_linked', 'payment.transaction': 'payment_linked',
@@ -135,7 +162,7 @@ class CollectionCase(models.Model):
                     case._event(event, new='%s,%s' % (model, source.id))
 
     def write(self, vals):
-        if {'checklist_revision', 'checklist_reason_id', 'evidence_ids', 'checklist_ids'}.intersection(vals):
+        if {'checklist_revision', 'checklist_reason_id', 'evidence_ids', 'checklist_ids', 'response_revision_ids', 'shipment_scope', 'evidence_epoch'}.intersection(vals):
             raise AccessError(_('Evidence and checklist history are controlled by collection actions.'))
         if 'reason_id' in vals and any(c.checklist_revision and c.reason_id.id != vals['reason_id'] for c in self):
             raise ValidationError(_('Use Change Reason with confirmation and a justification to preserve checklist history.'))
@@ -145,11 +172,31 @@ class CollectionCase(models.Model):
                     raise ValidationError(_('Customer, order and currency are fixed once evidence has been collected.'))
         before = {(c.id, f): c[f].ids for c in self for f in SOURCE_FIELDS.values()}
         result = super().write(vals)
+        if set(SOURCE_FIELDS.values()).union({'partner_id', 'currency_id', 'transaction_reference'}).intersection(vals):
+            self._validate_source_links()
         self._audit_links(before)
         if RESPONSES.intersection(vals):
             for case in self:
+                case._record_response_revision()
                 case._event('response_updated', reason=', '.join(sorted(RESPONSES.intersection(vals))))
         return result
+
+    def _record_response_revision(self):
+        self.ensure_one()
+        self._editable()
+        self.env['gt.chargeback.response']._append(self, json.dumps({f: self[f] for f in sorted(RESPONSES)}, ensure_ascii=False))
+
+    def _touch_evidence(self):
+        """Create a parent-row version change for repeatable-read transactions.
+
+        A row lock alone does not invalidate a snapshot taken before another
+        upload committed. A physical ORM update makes a stale competing writer
+        fail/retry instead of accepting an out-of-date aggregate storage total.
+        """
+        self.ensure_one()
+        self._editable()
+        super(CollectionCase, self).write({'evidence_epoch': self.evidence_epoch + 1})
+        self.flush_recordset(['evidence_epoch'])
 
     def action_start_collection(self):
         result = super().action_start_collection()
@@ -256,6 +303,19 @@ class DisputedItem(models.Model):
     tax_description = fields.Char()
     line_amount = fields.Monetary(compute='_compute_amount')
     notes = fields.Text()
+    _unique_source_line = models.Constraint('UNIQUE(case_id, sale_line_id)', 'Use one disputed item per original order line and adjust its disputed quantity.')
+
+    @api.onchange('sale_line_id')
+    def _onchange_sale_line(self):
+        if self.sale_line_id:
+            line = self.sale_line_id
+            line.check_access('read')
+            self.case_id._validate_source(line.order_id)
+            self.description = line.name
+            self.product_id = line.product_id
+            self.uom_id = line.product_uom_id
+            self.unit_price = line.price_unit
+            self.discount = line.discount
 
     @api.depends('disputed_quantity', 'unit_price', 'discount')
     def _compute_amount(self):
@@ -267,10 +327,12 @@ class DisputedItem(models.Model):
         prepared = []
         for vals in vals_list:
             vals = dict(vals)
-            case = self.env['gt.chargeback.case'].browse(vals.get('case_id'))
+            case = self.env['gt.chargeback.case'].browse(vals.get('case_id') or self.env.context.get('default_case_id'))
             case._editable()
+            vals['case_id'] = case.id
             if {'original_quantity', 'quantity_verified', 'company_id', 'currency_id'}.intersection(vals):
                 raise AccessError(_('Original quantities and company are derived from verified source records.'))
+            vals.update(original_quantity=0, quantity_verified=False)
             if vals.get('sale_line_id'):
                 line = self.env['sale.order.line'].browse(vals['sale_line_id'])
                 line.check_access('read')
@@ -279,7 +341,8 @@ class DisputedItem(models.Model):
                             quantity_verified=True, uom_id=line.product_uom_id.id, unit_price=line.price_unit,
                             discount=line.discount, tax_description=', '.join(line.tax_ids.mapped('name')))
             prepared.append(vals)
-        records = super().create(prepared)
+        clean = self.with_context({k: v for k, v in self.env.context.items() if not k.startswith('default_')})
+        records = super(DisputedItem, clean).create(prepared)
         for case in records.case_id:
             case._event('item_updated')
         return records
@@ -306,3 +369,29 @@ class DisputedItem(models.Model):
 
     def unlink(self):
         raise AccessError(_('Disputed items are historical case records.'))
+
+
+class ResponseRevision(models.Model):
+    _name = 'gt.chargeback.response'
+    _description = 'Immutable manual merchant response revision'
+    _order = 'id desc'
+
+    case_id = fields.Many2one('gt.chargeback.case', required=True, ondelete='restrict', index=True)
+    company_id = fields.Many2one(related='case_id.company_id', store=True, index=True)
+    content = fields.Text(required=True, readonly=True)
+    author_id = fields.Many2one('res.users', required=True, readonly=True)
+    recorded_at = fields.Datetime(required=True, readonly=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        raise AccessError(_('Response revisions are generated from authorized case edits.'))
+
+    def _append(self, case, content):
+        case._editable()
+        return super().create({'case_id': case.id, 'content': content, 'author_id': self.env.uid, 'recorded_at': fields.Datetime.now()})
+
+    def write(self, vals):
+        raise AccessError(_('Response revision history is immutable.'))
+
+    def unlink(self):
+        raise AccessError(_('Response revision history is immutable.'))

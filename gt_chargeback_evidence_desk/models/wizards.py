@@ -80,7 +80,7 @@ class CollectWizard(models.TransientModel):
             for model, field in SOURCE_FIELDS.items():
                 if self[field]:
                     for source in self[field]:
-                        self.case_id._validate_source(source, require_link=False)
+                        source.check_access('read')
                     links[field] = self[field].id if field == 'order_id' else [Command.link(r.id) for r in self[field]]
             if links:
                 self.case_id.write(links)
@@ -112,16 +112,20 @@ class UploadWizard(models.TransientModel):
     _description = 'Upload genuine dispute document'
 
     category = fields.Selection(CATEGORIES, required=True, default='other')
+    source_type = fields.Selection([('upload', 'Uploaded document'), ('statement', 'Manual factual statement'), ('external', 'Informational external reference')], default='upload', required=True)
     title = fields.Char(required=True)
     evidence_date = fields.Date(required=True, default=fields.Date.context_today)
     source_description = fields.Char(required=True)
-    file = fields.Binary(required=True, attachment=False)
-    filename = fields.Char(required=True)
+    file = fields.Binary(attachment=False)
+    filename = fields.Char()
     mimetype = fields.Char(string='Declared MIME type (optional)')
     delivery_id = fields.Many2one('stock.picking', check_company=True)
     tracking_reference = fields.Char()
     checklist_ids = fields.Many2many('gt.chargeback.checklist', check_company=True)
     collection_notes = fields.Text()
+    statement = fields.Text()
+    external_reference = fields.Char()
+    previous_id = fields.Many2one('gt.chargeback.evidence', string='Supersedes uploaded revision', check_company=True)
     confirmed = fields.Boolean(string='I confirm this genuine document is appropriate for this dispute')
 
     @api.model_create_multi
@@ -129,7 +133,7 @@ class UploadWizard(models.TransientModel):
         for vals in vals_list:
             case = self.env['gt.chargeback.case'].browse(vals.get('case_id') or self.env.context.get('default_case_id'))
             case._editable()
-            self._check_input_size(vals.get('file'), case)
+            self._check_input_size(vals.get('file') or self.env.context.get('default_file'), case)
         return super().create(vals_list)
 
     def _check_input_size(self, value, case):
@@ -139,7 +143,7 @@ class UploadWizard(models.TransientModel):
         limit = (policy.upload_limit_mb or 10) * 1024 * 1024
         if isinstance(value, dict):
             value = value.get('content')
-        size = value.size if hasattr(value, 'size') else (len(value) * 3 // 4 if isinstance(value, str) else limit + 1)
+        size = value.size if hasattr(value, 'size') else (len(value) * 3 // 4 - (len(value) - len(value.rstrip('='))) if isinstance(value, str) else limit + 1)
         if size > limit:
             raise ValidationError(_('The file exceeds the configured upload limit.'))
 
@@ -152,6 +156,17 @@ class UploadWizard(models.TransientModel):
         self._authorize()
         if not self.confirmed:
             raise ValidationError(_('Confirm the document is appropriate. This confirmation does not detect sensitive information.'))
+        if self.source_type != 'upload':
+            with self.env.cr.savepoint():
+                evidence = self.env['gt.chargeback.evidence']._statement(self.case_id, {
+                    'category': self.category, 'title': self.title, 'evidence_date': self.evidence_date,
+                    'source_description': self.source_description, 'verification_notes': self.collection_notes},
+                    self.source_type, self.statement, self.external_reference)
+                self._map_evidence(evidence, self.checklist_ids)
+                self.unlink()
+            return {'type': 'ir.actions.act_window', 'res_model': evidence._name, 'res_id': evidence.id, 'view_mode': 'form'}
+        if self.previous_id and self.previous_id.source_type != 'upload':
+            raise ValidationError(_('Select an uploaded document revision to supersede.'))
         policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_id.id)], limit=1)
         limit = (policy.upload_limit_mb or 10) * 1024 * 1024
         # Reject oversized encoded input before allocating a decoded copy.
@@ -169,7 +184,7 @@ class UploadWizard(models.TransientModel):
                 'category': self.category, 'title': self.title, 'evidence_date': self.evidence_date,
                 'source_description': self.source_description, 'delivery_id': self.delivery_id.id,
                 'tracking_reference': self.tracking_reference, 'verification_notes': self.collection_notes,
-            }, data, self.filename, self.mimetype)
+            }, data, self.filename, self.mimetype, previous=self.previous_id)
             self._map_evidence(evidence, self.checklist_ids)
             # Completed uploads retain only the protected permanent copy.
             self.unlink()
