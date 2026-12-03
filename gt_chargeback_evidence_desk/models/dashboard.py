@@ -140,7 +140,7 @@ class Dashboard(models.AbstractModel):
             result = defaultdict(list)
             for c in cases:
                 value = c[field]
-                label = value.display_name if hasattr(value, 'display_name') else (value or 'Undecided').replace('_', ' ').title()
+                label = c._report_reason() if field == 'reason_id' else value.display_name if hasattr(value, 'display_name') else (value or 'Undecided').replace('_', ' ').title()
                 result[label].append(c.id)
             return [{'label': label, 'count': len(ids), 'action': self._action(cases.browse(ids), label)} for label, ids in sorted(result.items())]
         trend = defaultdict(lambda: {'opened': 0, 'closed': 0})
@@ -169,6 +169,7 @@ class Dashboard(models.AbstractModel):
         decided = cases.filtered(lambda c: c.state == 'closed' and c.final_outcome in ('won', 'lost', 'accepted', 'partially_won'))
         return {'refreshed_at': fields.Datetime.to_string(now), 'filters': filters or {}, 'cards': cards, 'financial': financial,
             'company_financial': self._company_financial(cases),
+            'analysis': {key: self._analysis(cases, key) for key in ('provider', 'reason', 'outcome')},
             'packages': [{'id': c.id, 'case': c.name, 'package': c.current_package_id.name,
                           'last_verified': fields.Datetime.to_string(c.current_package_id.last_integrity_at)} for c in ready[:50]],
             'full_win_rate': 100 * len(decided.filtered(lambda c: c.final_outcome == 'won')) / len(decided) if decided else None,
@@ -239,13 +240,64 @@ class Dashboard(models.AbstractModel):
             result.append({'currency': currency.name, 'values': values})
         return result
 
+    def _analysis(self, cases, kind):
+        """One case grain; submission counts explicitly retain their own grain."""
+        grouped = defaultdict(list)
+        for c in cases:
+            label = c.provider_id.display_name if kind == 'provider' else c._report_reason() if kind == 'reason' else (c.final_outcome or 'Undecided').replace('_', ' ').title()
+            grouped[label].append(c.id)
+        result = []
+        for label, ids in sorted(grouped.items()):
+            records = cases.browse(ids)
+            submissions = records.submission_ids.filtered('current')
+            durations = [(c.original_submission_at-c.received_at).total_seconds()/3600 for c in records
+                         if c.original_submission_at and c.original_submission_at >= c.received_at]
+            result.append({'label': label, 'cases': len(records), 'open': len(records.filtered(lambda c: c.state in OPEN)),
+                'closed': len(records.filtered(lambda c: c.state == 'closed')),
+                'outcomes': {o: len(records.filtered(lambda c: c.final_outcome == o)) for o in ('won', 'lost', 'accepted', 'withdrawn', 'partially_won')},
+                'on_time_submissions': len(submissions.filtered(lambda s: s.compliance in ('before', 'at'))),
+                'late_submissions': len(submissions.filtered(lambda s: s.compliance == 'late')),
+                'uncertain_submissions': len(submissions.filtered(lambda s: s.compliance in ('unknown', 'unverified'))),
+                'missing_evidence_cases': len(records.filtered(lambda c: bool(self._missing(c)))),
+                'average_preparation_hours': sum(durations)/len(durations) if durations else None,
+                'financial': self._financial(records), 'action': self._action(records, label)})
+        return result
+
 
 class DashboardCase(models.Model):
     _inherit = 'gt.chargeback.case'
 
     disputed_amount = fields.Monetary(aggregator=None)
+    report_reason_name = fields.Char(readonly=True, copy=False, string='Reason classification snapshot')
     dashboard_ready = fields.Boolean(compute='_compute_dashboard_flags', search='_search_dashboard_ready', string='Current Package Ready')
     dashboard_missing = fields.Boolean(compute='_compute_dashboard_flags', search='_search_dashboard_missing', string='Unresolved Mandatory Evidence')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        self._require_role()
+        if any('report_reason_name' in v for v in vals_list):
+            raise AccessError(_('Reason reporting snapshots are managed internally.'))
+        prepared = []
+        for vals in vals_list:
+            reason = self.env['gt.chargeback.reason'].browse(vals.get('reason_id')).exists()
+            if reason:
+                reason.check_access('read')
+            prepared.append(dict(vals, report_reason_name=reason.name or 'Unclassified'))
+        clean = self.with_context({k:v for k,v in self.env.context.items() if k != 'default_report_reason_name'})
+        return super(DashboardCase, clean).create(prepared)
+
+    def write(self, vals):
+        if 'report_reason_name' in vals:
+            raise AccessError(_('Reason reporting snapshots cannot be rewritten directly.'))
+        result = super().write(vals)
+        if 'reason_id' in vals:
+            for c in self:
+                c._workflow_write({'report_reason_name': c.reason_id.name or 'Unclassified'})
+        return result
+
+    def _report_reason(self):
+        self.ensure_one()
+        return self.report_reason_name or (self.current_approval_id.payload or {}).get('material', {}).get('reason', {}).get('name') or self.reason_id.name or 'Unclassified'
 
     def _compute_dashboard_flags(self):
         service = self.env['gt.chargeback.dashboard']

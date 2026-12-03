@@ -25,7 +25,7 @@ class ReportWizard(models.TransientModel):
     date_from = fields.Date()
     date_to = fields.Date()
     export_kind = fields.Selection([('register', 'Chargeback Register'), ('deadline', 'Historical Submission Compliance'),
-                                    ('financial', 'Financial Recovery'), ('provider', 'Provider Summary')], default='register', required=True)
+                                    ('financial', 'Financial Recovery'), ('provider', 'Provider Summary'), ('reason', 'Reason Summary'), ('outcome', 'Outcome Summary')], default='register', required=True)
     export_file = fields.Binary(readonly=True, attachment=False)
     export_filename = fields.Char(readonly=True)
 
@@ -66,23 +66,25 @@ class ReportWizard(models.TransientModel):
                     c.principal_debited if c.principal_debit_known else '', c.principal_returned if c.principal_return_known else '',
                     c.net_fees if c.fees_known else '', c.net_cash_impact if known else '', c.final_realized_loss if c.settlement_verified else '',
                     c.recovery_percentage if c.recovery_available else '', c.settlement_status, not known])
-        elif self.export_kind == 'provider':
-            writer.writerow(['Provider', 'Currency', 'Cases', 'Open', 'Closed', 'Won', 'Lost', 'Accepted', 'Withdrawn', 'Partially won', 'On-time submissions', 'Late submissions', 'Unknown/unverified submissions',
-                             'Metric', 'Known amount', 'Partial', 'Contributing cases'])
-            for provider in cases.provider_id:
-                records = cases.filtered(lambda c: c.provider_id == provider)
-                submissions = records.submission_ids.filtered('current')
-                counts = [len(records), len(records.filtered(lambda c: c.state not in ('closed', 'cancelled'))), len(records.filtered(lambda c: c.state == 'closed'))]
-                counts += [len(records.filtered(lambda c: c.final_outcome == o)) for o in ('won', 'lost', 'accepted', 'withdrawn', 'partially_won')]
-                counts += [len(submissions.filtered(lambda s: s.compliance in ('before', 'at'))), len(submissions.filtered(lambda s: s.compliance == 'late')),
-                           len(submissions.filtered(lambda s: s.compliance in ('unknown', 'unverified')))]
-                for group in service._financial(records):
-                    for metric in group['values']:
-                        writer.writerow([safe_text(provider.name), group['currency'], *counts, metric['label'], metric['amount'] if metric['amount'] is not None else '', metric['partial'], metric['known_cases']])
+        elif self.export_kind in ('provider', 'reason', 'outcome'):
+            writer.writerow(['Classification', 'Dispute currency', 'Cases', 'Open', 'Closed', 'Won', 'Lost', 'Accepted', 'Withdrawn', 'Partially won',
+                'On-time submission records', 'Late submission records', 'Unknown/unverified submission records', 'Missing evidence cases',
+                'Average hours receipt to first actual external action', 'Disputed principal', 'Open principal', 'Verified principal debited',
+                'Verified principal returned', 'Net fees', 'Net recorded cash impact', 'Verified final realized loss', 'Partial financial coverage'])
+            # Currency is part of the row grain, so neither counts nor amounts
+            # repeat across financial metric rows.
+            for currency in cases.currency_id:
+                for row in service._analysis(cases.filtered(lambda c: c.currency_id == currency), self.export_kind):
+                    values = row['financial'][0]['values']
+                    writer.writerow([safe_text(row['label']), currency.name, row['cases'], row['open'], row['closed'],
+                        *[row['outcomes'][o] for o in ('won', 'lost', 'accepted', 'withdrawn', 'partially_won')],
+                        row['on_time_submissions'], row['late_submissions'], row['uncertain_submissions'], row['missing_evidence_cases'],
+                        row['average_preparation_hours'] if row['average_preparation_hours'] is not None else '',
+                        *[v['amount'] if v['amount'] is not None else '' for v in values], any(v['partial'] for v in values)])
         else:
             writer.writerow(['Case', 'Provider', 'Received UTC', 'State', 'Reason', 'Currency', 'Disputed principal', 'Deadline UTC', 'Verified deadline', 'Outcome'])
             for c in cases:
-                writer.writerow([safe_text(c.name), safe_text(c.provider_id.name), c.received_at, c.state, safe_text(c.reason_id.name), c.currency_id.name,
+                writer.writerow([safe_text(c.name), safe_text(c.provider_id.name), c.received_at, c.state, safe_text(c._report_reason()), c.currency_id.name,
                                  c.disputed_amount, c.response_deadline or '', c.deadline_verified, c.final_outcome or ''])
         self.write({'export_file': BinaryBytes(output.getvalue().encode('utf-8-sig')), 'export_filename': 'Chargeback-%s.csv' % self.export_kind})
         return {'type': 'ir.actions.act_url', 'url': '/web/content?model=gt.chargeback.analytics.wizard&id=%s&field=export_file&filename_field=export_filename&download=true' % self.id, 'target': 'download'}
