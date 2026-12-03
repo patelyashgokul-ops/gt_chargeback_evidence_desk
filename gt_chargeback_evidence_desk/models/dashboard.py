@@ -57,7 +57,7 @@ class Dashboard(models.AbstractModel):
         start, end = dates
         if start and end and start > end:
             raise ValidationError(_('The start date must precede the end date.'))
-        zone = ZoneInfo(self.env.user.tz or 'UTC')
+        zone = ZoneInfo(self.env.context.get('tz') or self.env.user.tz or 'UTC')
         cohort = list(domain)
         for date, op in [(start, '>='), (end + timedelta(days=1) if end else None, '<')]:
             if date:
@@ -125,6 +125,7 @@ class Dashboard(models.AbstractModel):
             'settlement': ('Pending Financial Settlement', cases.filtered(lambda c: not c.settlement_verified and bool(c.outcome_ids or c.financial_event_ids))),
             'verification': ('Pending Financial Verification', cases.filtered(lambda c: any(e.status == 'unverified' for e in c.financial_event_ids))),
             'conversion': ('Missing Provider Conversions', cases.filtered(lambda c: any(e.conversion_status == 'unavailable' and e.status in ('unverified', 'verified') for e in c.financial_event_ids))),
+            'assignment': ('Reminder Assignment Required', cases.filtered(lambda c: any(r.status == 'unassigned' for r in c.reminder_ids))),
             'my_cases': ('My Chargebacks', cases.filtered(lambda c: c.user_id == self.env.user)),
             'collect': ('Collect Evidence — select a preparation case', current.filtered(lambda c: c.state in ('draft', 'collecting'))),
             'my_reviews': ('My Pending Reviews', current.filtered(lambda c: c.reviewer_id == self.env.user and c.review_status in ('pending', 'in_review'))),
@@ -209,9 +210,15 @@ class Dashboard(models.AbstractModel):
             for field, label, predicate in metrics:
                 eligible = records.filtered(predicate)
                 source = 'disputed_amount' if field == 'open_disputed' else field
+                types = {'principal_debited': ('principal_debit', 'principal_increase'), 'principal_returned': ('principal_return', 'principal_decrease'),
+                         'net_fees': ('fee_charge', 'fee_refund', 'fee_increase', 'fee_decrease')}
+                events = eligible.financial_event_ids.filtered(lambda e: e.status == 'verified' and e.conversion_status != 'unavailable' and
+                    (field not in types or e.event_type in types[field]))
+                event_action = {'type': 'ir.actions.act_window', 'name': label + ' — Verified Events', 'res_model': 'gt.chargeback.financial.event',
+                                'views': [(False, 'list'), (False, 'form')], 'domain': [('id', 'in', events.ids)]} if field not in ('disputed_amount', 'open_disputed') else False
                 values.append({'key': field, 'label': label, 'amount': sum(eligible.mapped(source)) if eligible else None,
                     'partial': len(eligible) != len(records) and field not in ('disputed_amount', 'open_disputed'),
-                    'known_cases': len(eligible), 'total_cases': len(records), 'action': self._action(eligible, label)})
+                    'known_cases': len(eligible), 'total_cases': len(records), 'action': self._action(eligible, label), 'event_action': event_action})
             eligible = records.filtered(lambda c: c.principal_debit_known and c.principal_return_known)
             debit = sum(eligible.mapped('principal_debited'))
             returned = sum(eligible.mapped('principal_returned'))

@@ -64,6 +64,7 @@ class Reminder(models.Model):
     user_id = fields.Many2one('res.users', ondelete='restrict')
     activity_id = fields.Many2one('mail.activity', ondelete='set null')
     recorded_at = fields.Datetime(required=True)
+    recipient_history = fields.Json(default=list, readonly=True)
     status = fields.Selection([('active', 'Activity created'), ('superseded', 'Superseded'), ('resolved', 'Resolved'), ('unassigned', 'Assignment required')], required=True)
     _dedup = models.Constraint('UNIQUE(case_id, key)', 'This reminder has already been processed.')
 
@@ -149,7 +150,7 @@ class Case(models.Model):
         history = self.env['gt.chargeback.reminder']
         previous = history.search([('case_id', '=', self.id), ('key', '=', key)], limit=1)
         user = self._reminder_recipient(policy, kind, urgent)
-        if previous and not (previous.status == 'unassigned' and user):
+        if previous and previous.user_id == user and not (previous.status == 'unassigned' and user):
             return
         # One outstanding activity per kind. History preserves previous thresholds.
         self._retire_reminders(self.reminder_ids.filtered(lambda r: r.kind == kind), 'superseded')
@@ -166,7 +167,9 @@ class Case(models.Model):
                     date_deadline=fields.Date.context_today(self),
                     note=Markup('<p>%s</p><p>%s</p>') % (self.name, _('Actual provider deadline (UTC): %s. Activity date is internal follow-up only.', self.response_deadline or 'Unknown')))
         values = {'user_id': user.id or False, 'activity_id': activity.id or False,
-                  'recorded_at': now, 'status': 'active' if user else 'unassigned'}
+                  'recorded_at': now, 'status': 'active' if user else 'unassigned',
+                  'recipient_history': (previous.recipient_history or [] if previous else []) + [
+                      {'user_id': user.id or False, 'at': fields.Datetime.to_string(now)}]}
         if previous:
             previous._update_history(values)
         else:
@@ -201,7 +204,8 @@ class Case(models.Model):
                 if hours <= policy.due_soon_hours:
                     missing = self.env['gt.chargeback.dashboard']._missing(self)
                     if policy.missing_followup and missing:
-                        condition = digest([self.checklist_revision, missing.ids])
+                        condition = digest([self.checklist_revision, missing.ids, self.evidence_ids.ids,
+                                            self.evidence_ids.mapped('verification_status')])
                         self._remind(policy, now, revision, 'missing', condition, 'activity_missing', _('Resolve %s missing mandatory requirements', len(missing)))
                     else:
                         self._retire_reminders(self.reminder_ids.filtered(lambda r: r.kind == 'missing'), 'resolved')
@@ -237,8 +241,8 @@ class Case(models.Model):
             try:
                 with self.env.cr.savepoint():
                     c._process_reminders(now)
-            except Exception:
-                _logger.exception('Chargeback reminder processing failed for case id %s; retry retained', c.id)
+            except Exception as exc:
+                _logger.warning('Chargeback reminder case id %s failed (%s); retry retained', c.id, type(exc).__name__)
             # Attempt cursor is operational metadata, never a success marker.
             c._workflow_write({'reminder_checked_at': now})
         if self.env.context.get('cron_id'):
