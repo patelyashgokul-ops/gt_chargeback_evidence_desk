@@ -1,6 +1,7 @@
 """Actual ORM integration checks; synthetic fixtures and existing business actions."""
 import csv
 import io
+from datetime import datetime
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ from odoo.tests.common import ChromeBrowser
 from .common import NOW, MODULE
 from .test_phase4 import TestPhase4
 from ..models.analytics import safe_text
+from ..models import dashboard as dashboard_module
 
 
 @tagged('post_install', '-at_install', 'chargeback_phase5', '-chargeback_phase4')
@@ -403,6 +405,98 @@ class TestPhase5(TestPhase4):
         rows = list(csv.reader(io.StringIO(w.export_file.content.decode('utf-8-sig'))))
         self.assertEqual(float(rows[1][8]), 365)
         self.assertEqual(rows[1][9], '')
+
+    def test_calendar_dates_follow_user_timezone_and_dst(self):
+        self.new_case(received_at=datetime(2026, 3, 8, 4, 30), external_dispute_id='PRE-DST-LOCAL-YESTERDAY')
+        expected = self.new_case(received_at=datetime(2026, 3, 8, 8, 30), external_dispute_id='POST-DST-LOCAL-TODAY')
+        service = self.as_user('gt.chargeback.dashboard').with_context(tz='America/New_York')
+        data = service.get_dashboard_data({'date_from':'2026-03-08','date_to':'2026-03-08'})
+        card = self.cards(data)['total']
+        self.assertEqual(card['count'], 1)
+        self.assertEqual(self.as_user('gt.chargeback.case').search(card['action']['domain']), expected)
+
+    def test_live_search_queues_match_dashboard(self):
+        c = self.prepared(complete=False)
+        self.assertEqual(self.cards(self.dashboard())['missing']['count'], len(self.as_user('gt.chargeback.case').search([('dashboard_missing','=',True)])))
+        self.assertFalse(c.dashboard_ready)
+        self.assertTrue(c.dashboard_missing)
+        self.assertNotIn(c, self.as_user('gt.chargeback.case').search([('dashboard_missing','=',False)]))
+
+    def test_financial_event_drilldowns_reconcile(self):
+        c = self.prepared()
+        for kind,amount in [('principal_debit',850),('principal_increase',10),('principal_return',500),('fee_charge',15)]:
+            self.event(c,kind,amount,kind).with_user(self.manager_a)._verify()
+        g=self.dashboard()['financial'][0]
+        v=next(v for v in g['values'] if v['key']=='principal_debited')
+        events=self.as_user('gt.chargeback.financial.event').search(v['event_action']['domain'])
+        self.assertEqual(sum(events.mapped('dispute_amount')), v['amount'])
+        self.assertEqual(v['amount'],860)
+
+    def test_zero_and_unknown_denominators(self):
+        c=self.prepared()
+        self.assertIsNone(self.dashboard()['financial'][0]['recovery_rate'])
+        c.with_user(self.manager_a)._confirm_settlement(True,True,'Synthetic provider confirms no debits, returns or fees')
+        g=self.dashboard()['financial'][0]
+        self.assertIsNone(g['recovery_rate'])
+        self.assertEqual(next(v['amount'] for v in g['values'] if v['key']=='final_realized_loss'),0)
+
+    def test_native_pending_event_not_missing_conversion(self):
+        c=self.prepared();self.event(c,'principal_debit',850,'NATIVE-PENDING')
+        cards=self.cards(self.dashboard())
+        self.assertEqual(cards['verification']['count'],1)
+        self.assertEqual(cards['conversion']['count'],0)
+
+    def test_reason_label_snapshot_survives_template_rename(self):
+        c=self.prepared();original=c._report_reason()
+        self.reason_a.name='Renamed reason template'
+        self.assertEqual(c._report_reason(),original)
+        self.assertEqual(self.dashboard()['charts']['reasons'][0]['label'],original)
+        with self.assertRaises(AccessError):c.write({'report_reason_name':'Forged classification'})
+
+    def test_provider_reason_outcome_csv_count_grain(self):
+        self.prepared()
+        self.prepared(external_dispute_id='SECOND-CURRENCY',currency_id=self.eur.id)
+        for kind in ('provider','reason','outcome'):
+            w=self.wizard5(export_kind=kind);w.action_csv()
+            rows=list(csv.reader(io.StringIO(w.export_file.content.decode('utf-8-sig'))))
+            self.assertEqual(sum(int(r[2]) for r in rows[1:]),2)
+            self.assertEqual({r[1] for r in rows[1:]},{'USD','EUR'})
+
+    def test_reminder_recipient_reassignment_preserves_history(self):
+        c=self.prepared(response_deadline=self.future(2));self.process(c)
+        original=c.reminder_ids.filtered(lambda r:r.kind=='deadline')
+        self.policy.escalation_user_id=self.manager_a
+        self.agent_a.active=False
+        self.process(c)
+        self.assertEqual(original.user_id,self.manager_a)
+        self.assertEqual([h['user_id'] for h in original.recipient_history],[self.agent_a.id,self.manager_a.id])
+        self.assertEqual(len(original.activity_id.filtered('active')),1)
+
+    def test_disabled_financial_automation_on_closure(self):
+        self.policy.reminders_enabled=False
+        c=self.prepared()
+        self.as_user('gt.chargeback.outcome',self.manager_a)._record(c.with_user(self.manager_a),{
+            'outcome_type':'won','decision_at':NOW,'source':'Synthetic provider','explanation':'Synthetic closure without response'},True)
+        self.assertFalse(c.activity_ids.filtered(lambda a:a.activity_type_id==self.env.ref(MODULE+'.activity_financial')))
+
+    def test_over_limit_rejected_without_truncated_statistics(self):
+        self.new_case();self.new_case(external_dispute_id='SECOND')
+        with patch.object(dashboard_module,'LIMIT',1),self.assertRaises(ValidationError):
+            self.dashboard()
+
+    def test_multiple_obligations_not_multiple_cases(self):
+        c=self.approved();p=self.pack(c);self.submit(c,p)
+        c.with_user(self.manager_a)._authorize_amendment('Synthetic provider request for more material',True)
+        c.action_request_review();r=c.current_review_id.with_user(self.reviewer_a)
+        r.action_start();r.line_ids._decide('accepted');r._approve()
+        p2=self.pack(c)
+        self.submit(c,p2,submission_type='additional',provider_permits_additional=True,confirmation_reference='SYNTHETIC-SECOND-RECEIPT')
+        d=self.dashboard()
+        self.assertEqual(self.cards(d)['total']['count'],1)
+        self.assertEqual(d['analysis']['provider'][0]['on_time_submissions'],2)
+        w=self.wizard5(export_kind='deadline');w.action_csv()
+        rows=list(csv.reader(io.StringIO(w.export_file.content.decode('utf-8-sig'))))
+        self.assertEqual(len(rows),3)
 
 
 # Inherit fixture/business helpers without executing earlier tests twice.

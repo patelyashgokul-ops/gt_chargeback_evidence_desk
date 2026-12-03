@@ -124,7 +124,8 @@ class Dashboard(models.AbstractModel):
             'closed': ('Closed Cases', cases.filtered(lambda c: c.state == 'closed')),
             'settlement': ('Pending Financial Settlement', cases.filtered(lambda c: not c.settlement_verified and bool(c.outcome_ids or c.financial_event_ids))),
             'verification': ('Pending Financial Verification', cases.filtered(lambda c: any(e.status == 'unverified' for e in c.financial_event_ids))),
-            'conversion': ('Missing Provider Conversions', cases.filtered(lambda c: any(e.conversion_status == 'unavailable' and e.status in ('unverified', 'verified') for e in c.financial_event_ids))),
+            'conversion': ('Missing Provider Conversions', cases.filtered(lambda c: any(e.conversion_status == 'unavailable' and e.status in ('unverified', 'verified') and
+                (e.currency_id != c.currency_id or c.currency_id != c.company_currency_id) for e in c.financial_event_ids))),
             'assignment': ('Reminder Assignment Required', cases.filtered(lambda c: any(r.status == 'unassigned' for r in c.reminder_ids))),
             'my_cases': ('My Chargebacks', cases.filtered(lambda c: c.user_id == self.env.user)),
             'collect': ('Collect Evidence — select a preparation case', current.filtered(lambda c: c.state in ('draft', 'collecting'))),
