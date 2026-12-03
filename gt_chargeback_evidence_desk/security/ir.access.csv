@@ -1,0 +1,11 @@
+id,name,model_id,group_id/id,operation,domain
+access_provider_agent,provider agent,gt.chargeback.provider,group_agent,r,
+access_provider_manager,provider manager,gt.chargeback.provider,group_manager,cru,
+access_reason_agent,reason agent,gt.chargeback.reason,group_agent,r,
+access_reason_manager,reason manager,gt.chargeback.reason,group_manager,cru,
+access_requirement_agent,requirement agent,gt.chargeback.requirement,group_agent,r,
+access_requirement_manager,requirement manager,gt.chargeback.requirement,group_manager,cru,
+access_policy_agent,policy agent,gt.chargeback.policy,group_agent,r,
+access_policy_manager,policy manager,gt.chargeback.policy,group_manager,cru,
+access_case_agent,case agent,gt.chargeback.case,group_agent,cru,
+access_timeline_agent,timeline agent,gt.chargeback.timeline,group_agent,r,

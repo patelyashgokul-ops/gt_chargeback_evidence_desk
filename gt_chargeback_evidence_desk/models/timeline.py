@@ -1,0 +1,51 @@
+from odoo import api, fields, models, _
+from odoo.exceptions import AccessError
+
+
+EVENTS = [('created', 'Case created'), ('collection', 'Collection started'),
+          ('assignment', 'Responsible user changed'), ('deadline_entered', 'Deadline entered'),
+          ('deadline_revised', 'Deadline revised'), ('decision', 'Response decision changed'),
+          ('cancelled', 'Case cancelled')]
+
+
+class Timeline(models.Model):
+    _name = 'gt.chargeback.timeline'
+    _description = 'Append-only chargeback business event'
+    _order = 'event_datetime, id'
+    _check_company_auto = True
+
+    case_id = fields.Many2one('gt.chargeback.case', required=True, check_company=True, ondelete='restrict', index=True)
+    company_id = fields.Many2one('res.company', required=True, index=True)
+    event_type = fields.Selection(EVENTS, required=True)
+    event_datetime = fields.Datetime(required=True)
+    acting_user_id = fields.Many2one('res.users', required=True, ondelete='restrict')
+    previous_value = fields.Char()
+    new_value = fields.Char()
+    reason = fields.Text()
+    description = fields.Char(required=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        raise AccessError(_('Timeline events are generated only by validated case operations.'))
+
+    def write(self, vals):
+        raise AccessError(_('Timeline events cannot be modified.'))
+
+    def unlink(self):
+        raise AccessError(_('Timeline events cannot be deleted.'))
+
+    def _append(self, case, event_type, previous=False, new=False, reason=False):
+        """Not RPC-callable. Caller must hold write access to the actual case.
+
+        Only event insertion is elevated, using server-generated actor/company.
+        No context switch can authorize public create/write/unlink.
+        """
+        case.ensure_one()
+        case.check_access('write')
+        description = dict(EVENTS)[event_type]
+        return super(Timeline, self.sudo()).create({
+            'case_id': case.id, 'company_id': case.company_id.id,
+            'event_type': event_type, 'event_datetime': fields.Datetime.now(),
+            'acting_user_id': self.env.uid, 'previous_value': previous,
+            'new_value': new, 'reason': reason, 'description': description,
+        })

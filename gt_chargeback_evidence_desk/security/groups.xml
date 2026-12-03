@@ -1,0 +1,7 @@
+<odoo>
+  <record id="category_chargeback" model="ir.module.category"><field name="name">Chargeback Evidence Desk</field><field name="sequence">35</field></record>
+  <record id="privilege_chargeback" model="res.groups.privilege"><field name="name">Chargeback Evidence Desk</field><field name="category_id" ref="category_chargeback"/></record>
+  <record id="group_agent" model="res.groups"><field name="name">Chargeback Agent</field><field name="privilege_id" ref="privilege_chargeback"/><field name="implied_ids" eval="[(4, ref('base.group_user'))]"/></record>
+  <record id="group_reviewer" model="res.groups"><field name="name">Chargeback Reviewer</field><field name="privilege_id" ref="privilege_chargeback"/><field name="implied_ids" eval="[(4, ref('group_agent'))]"/></record>
+  <record id="group_manager" model="res.groups"><field name="name">Chargeback Manager</field><field name="privilege_id" ref="privilege_chargeback"/><field name="implied_ids" eval="[(4, ref('group_reviewer'))]"/></record>
+</odoo>

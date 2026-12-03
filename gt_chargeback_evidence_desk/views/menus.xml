@@ -1,0 +1,11 @@
+<odoo><menuitem id="menu_root" name="Chargeback Evidence Desk" sequence="35" groups="group_agent"/>
+<menuitem id="menu_cases" name="Chargebacks" parent="menu_root" action="action_cases" sequence="10"/>
+<menuitem id="menu_my_cases" name="My Chargebacks" parent="menu_root" action="action_my_cases" sequence="20"/>
+<menuitem id="menu_due_soon" name="Due Soon" parent="menu_root" action="action_due_soon" sequence="30"/>
+<menuitem id="menu_overdue" name="Overdue" parent="menu_root" action="action_overdue" sequence="40"/>
+<menuitem id="menu_config" name="Configuration" parent="menu_root" sequence="90" groups="group_manager"/>
+<menuitem id="menu_provider" name="Provider Accounts" parent="menu_config" action="action_provider" groups="group_manager"/>
+<menuitem id="menu_reason" name="Dispute Reasons" parent="menu_config" action="action_reason" groups="group_manager"/>
+<menuitem id="menu_requirement" name="Evidence Requirements" parent="menu_config" action="action_requirement" groups="group_manager"/>
+<menuitem id="menu_policy" name="Company Policy" parent="menu_config" action="action_policy" groups="group_manager"/>
+</odoo>

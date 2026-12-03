@@ -1,0 +1,1 @@
+<odoo><function model="res.company" name="_seed_chargeback_configuration"><value model="res.company" search="[]"/></function></odoo>

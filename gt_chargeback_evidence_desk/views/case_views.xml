@@ -1,0 +1,55 @@
+<odoo>
+<record id="view_case_list" model="ir.ui.view"><field name="name">gt.chargeback.case.list</field><field name="model">gt.chargeback.case</field><field name="arch" type="xml">
+  <list delete="0" decoration-danger="deadline_status == 'overdue'" decoration-warning="deadline_status == 'due_soon'">
+    <field name="name"/><field name="company_id" groups="base.group_multi_company"/><field name="provider_id"/><field name="external_dispute_id"/><field name="partner_id"/><field name="reason_id"/>
+    <field name="disputed_amount"/><field name="currency_id"/><field name="user_id"/><field name="response_deadline"/><field name="deadline_status" widget="badge"/><field name="state" widget="badge"/>
+  </list>
+</field></record>
+<record id="view_case_form" model="ir.ui.view"><field name="name">gt.chargeback.case.form</field><field name="model">gt.chargeback.case</field><field name="arch" type="xml">
+<form delete="0" duplicate="0">
+  <header><button name="action_start_collection" type="object" string="Start Collection" class="oe_highlight" invisible="state != 'draft'"/>
+    <button name="action_cancel" type="object" string="Cancel Case" groups="gt_chargeback_evidence_desk.group_manager" invisible="state not in ('draft', 'collecting')" confirm="Cancel this case using the entered justification?"/>
+    <field name="state" widget="statusbar" statusbar_visible="draft,collecting,cancelled"/>
+  </header>
+  <sheet><div class="oe_title"><h1><field name="name"/></h1></div>
+    <group>
+      <group string="Dispute"><field name="company_id" readonly="id"/>
+        <field name="provider_id" domain="[('company_id', '=', company_id)]" options="{'no_create': True}"/>
+        <field name="external_dispute_id"/><field name="transaction_reference"/><field name="external_reason_code"/>
+        <field name="reason_id" domain="[('company_id', '=', company_id)]" options="{'no_create': True}"/><field name="partner_id"/>
+        <field name="received_at"/><field name="transaction_at"/>
+      </group>
+      <group string="Assignment and decision"><field name="user_id" readonly="1" groups="!gt_chargeback_evidence_desk.group_manager"/>
+        <field name="user_id" groups="gt_chargeback_evidence_desk.group_manager" domain="[('company_ids', 'in', [company_id]), ('share', '=', False), ('active', '=', True)]"/>
+        <field name="response_decision"/><field name="active"/><field name="cancellation_reason" groups="gt_chargeback_evidence_desk.group_manager"/>
+      </group>
+    </group>
+    <notebook>
+      <page string="Financial Information"><group><group><field name="currency_id"/><field name="disputed_amount"/><field name="original_amount_verified"/>
+        <field name="original_currency_id" invisible="not original_amount_verified"/><field name="original_amount" invisible="not original_amount_verified"/></group>
+        <group><field name="conversion_date"/><field name="conversion_status"/><field name="company_currency_id"/>
+          <field name="company_amount" invisible="conversion_status != 'available'"/></group></group>
+        <p>Company currency amounts are informational. Unknown original amounts are not treated as zero.</p>
+      </page>
+      <page string="Provider Deadline"><group><field name="response_deadline"/><field name="deadline_source"/><field name="source_timezone"/><field name="deadline_verified"/>
+        <field name="deadline_revision_reason"/><field name="deadline_status"/><field name="remaining_hours" invisible="not response_deadline"/><field name="overdue"/></group>
+        <p>Enter the actual provider deadline. Odoo displays datetimes in your user timezone; retain the provider source timezone above.</p>
+      </page>
+      <page string="Operational Notes"><field name="notes"/></page>
+      <page string="Timeline"><field name="timeline_ids"><list create="0" edit="0" delete="0"><field name="event_datetime"/><field name="acting_user_id"/><field name="event_type"/><field name="previous_value"/><field name="new_value"/><field name="reason"/><field name="description"/></list></field></page>
+    </notebook>
+  </sheet><chatter/>
+</form>
+</field></record>
+<record id="view_case_search" model="ir.ui.view"><field name="name">gt.chargeback.case.search</field><field name="model">gt.chargeback.case</field><field name="arch" type="xml">
+<search><field name="name"/><field name="external_dispute_id"/><field name="provider_id"/><field name="reason_id"/><field name="company_id"/><field name="user_id"/>
+  <filter name="my_cases" string="My Cases" domain="[('user_id', '=', uid)]"/><separator/>
+  <filter name="draft" string="Draft" domain="[('state', '=', 'draft')]"/><filter name="collecting" string="Collecting" domain="[('state', '=', 'collecting')]"/><separator/>
+  <filter name="due_soon" string="Due Soon" domain="[('deadline_status', '=', 'due_soon')]"/><filter name="overdue" string="Overdue" domain="[('deadline_status', '=', 'overdue')]"/><filter name="unknown" string="Unknown Deadline" domain="[('deadline_status', '=', 'unknown')]"/>
+  <group><filter name="by_provider" string="Provider" context="{'group_by': 'provider_id'}"/><filter name="by_reason" string="Reason" context="{'group_by': 'reason_id'}"/><filter name="by_company" string="Company" context="{'group_by': 'company_id'}"/><filter name="by_user" string="Responsible User" context="{'group_by': 'user_id'}"/></group>
+</search></field></record>
+<record id="action_cases" model="ir.actions.act_window"><field name="name">Chargebacks</field><field name="res_model">gt.chargeback.case</field><field name="view_mode">list,form</field></record>
+<record id="action_my_cases" model="ir.actions.act_window"><field name="name">My Chargebacks</field><field name="res_model">gt.chargeback.case</field><field name="view_mode">list,form</field><field name="domain">[('user_id', '=', uid)]</field></record>
+<record id="action_due_soon" model="ir.actions.act_window"><field name="name">Due Soon</field><field name="res_model">gt.chargeback.case</field><field name="view_mode">list,form</field><field name="domain">[('deadline_status', '=', 'due_soon')]</field></record>
+<record id="action_overdue" model="ir.actions.act_window"><field name="name">Overdue</field><field name="res_model">gt.chargeback.case</field><field name="view_mode">list,form</field><field name="domain">[('deadline_status', '=', 'overdue')]</field></record>
+</odoo>
