@@ -113,6 +113,12 @@ class Review(models.Model):
             lines = record.case_id.checklist_ids.filtered(lambda l: l.current and l.mandatory)
             record.review_readiness = 100 * sum(record._requirement_satisfied(l) for l in lines) / len(lines) if lines else 0
 
+    def _read_group_groupby(self, table, groupby_spec):
+        if groupby_spec == 'deadline_status':
+            case_table = self._fields['case_id'].join(table)
+            return case_table._model._deadline_status_sql(case_table)
+        return super()._read_group_groupby(table, groupby_spec)
+
     def _guard(self, assigned=True):
         self.ensure_one()
         self.check_access('read')

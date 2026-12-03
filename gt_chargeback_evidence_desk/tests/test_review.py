@@ -107,6 +107,29 @@ class TestReview(ChargebackCase):
         self.assertEqual(case.current_review_id.exception_ids.decision, 'pending')
         self.assertEqual(old.exception_ids.decision, 'superseded')
 
+    def test_deadline_status_grouping_is_live_and_company_scoped(self):
+        first = self.prepared()
+        second = self.prepared(external_dispute_id='GROUP-LATE', response_deadline=self.future(-1))
+        first.action_request_review()
+        second.action_request_review()
+        cases = first | second
+        rows = self.as_user('gt.chargeback.review', self.reviewer_a)._read_group(
+            [('case_id', 'in', cases.ids)], ['deadline_status'], ['__count'])
+        self.assertEqual(dict(rows), {'upcoming': 1, 'overdue': 1})
+        hidden = self.as_user('gt.chargeback.review', self.agent_b)._read_group(
+            [('case_id', 'in', cases.ids)], ['deadline_status'], ['__count'])
+        self.assertEqual(hidden, [])
+        with patch.object(fields.Datetime, 'now', return_value=self.future(100)):
+            rows = self.as_user('gt.chargeback.review', self.reviewer_a)._read_group(
+                [('case_id', 'in', cases.ids)], ['deadline_status'], ['__count'])
+            self.assertEqual(dict(rows), {'overdue': 2})
+
+    def test_material_fingerprint_ignores_client_active_filter(self):
+        case = self.prepared()
+        old = case.evidence_ids
+        old.action_supersede()
+        self.assertEqual(digest(case._review_material()), digest(case.with_context(active_test=False)._review_material()))
+
     def test_t08_t09_reviewer_eligibility(self):
         case = self.prepared()
         for user in (self.agent_a, self.agent_b, self.reviewer_b, self.portal, self.outsider):

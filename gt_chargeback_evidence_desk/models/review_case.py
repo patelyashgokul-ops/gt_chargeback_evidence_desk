@@ -1,9 +1,11 @@
 """Case workflow, material fingerprints and review boundary validation."""
 import hashlib
 import json
+from datetime import timedelta
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools import SQL
 
 from .case import Case as FoundationCase
 from .collection import RESPONSES, SOURCE_FIELDS
@@ -38,6 +40,27 @@ class ReviewCase(models.Model):
     def _compute_pending_exceptions(self):
         for case in self:
             case.pending_exception_count = len(case.exception_ids.filtered(lambda e: e.decision == 'pending' and not e.superseded))
+
+    def _deadline_status_sql(self, table):
+        """Live grouping uses the same UTC clock and company thresholds as search.
+
+        TableSQL keeps the normal secured query and field joins; no stored
+        deadline bucket or reminder cron is needed merely to group a queue.
+        """
+        now = fields.Datetime.now()
+        policies = self.env['gt.chargeback.policy'].search([('company_id', 'in', self.env.companies.ids)])
+        hours = {p.company_id.id: p.due_soon_hours for p in policies}
+        thresholds = [SQL('WHEN %s = %s THEN %s', table['company_id'], company.id,
+            now + timedelta(hours=hours.get(company.id, 48))) for company in self.env.companies]
+        threshold = SQL('CASE %s ELSE %s END', SQL(' ').join(thresholds), now + timedelta(hours=48))
+        deadline = table['response_deadline']
+        return SQL("CASE WHEN %s IS NULL THEN 'unknown' WHEN %s IN ('submitted','closed') THEN 'completed' WHEN %s <= %s THEN 'overdue' WHEN %s <= %s THEN 'due_soon' ELSE 'upcoming' END",
+            deadline, table['state'], deadline, now, deadline, threshold)
+
+    def _read_group_groupby(self, table, groupby_spec):
+        if groupby_spec == 'deadline_status':
+            return self._deadline_status_sql(table)
+        return super()._read_group_groupby(table, groupby_spec)
 
     def _compute_review_warnings(self):
         for case in self:
@@ -123,6 +146,7 @@ class ReviewCase(models.Model):
 
     def _review_material(self):
         self.ensure_one()
+        self = self.with_context(active_test=False)
         # No remaining-time display, write_date, or evidence_epoch: time and
         # serialization bookkeeping never alter the approved material digest.
         scalar = ['company_id', 'provider_id', 'external_dispute_id', 'transaction_reference', 'external_reason_code',
