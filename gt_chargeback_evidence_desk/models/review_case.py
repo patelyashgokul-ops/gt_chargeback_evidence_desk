@@ -22,6 +22,7 @@ class ReviewCase(models.Model):
     approval_ids = fields.One2many('gt.chargeback.approval', 'case_id', readonly=True)
     exception_ids = fields.One2many('gt.chargeback.exception', 'case_id', readonly=True)
     accept_explanation = fields.Text(string='Accept-dispute decision explanation')
+    review_line_ids = fields.One2many(related='current_review_id.line_ids', readonly=True)
     review_readiness = fields.Float(related='current_review_id.review_readiness')
     review_warnings = fields.Text(compute='_compute_review_warnings')
 
@@ -319,6 +320,23 @@ class ReviewCase(models.Model):
     def action_review_decision(self):
         return self._review_wizard()
 
+    def action_approve_review(self):
+        return self._decision_wizard('approve')
+
+    def action_request_corrections(self):
+        return self._decision_wizard('corrections')
+
+    def action_withdraw_review(self):
+        return self._decision_wizard('withdraw')
+
+    def action_reopen_approved(self):
+        return self._decision_wizard('reopen')
+
+    def _decision_wizard(self, action):
+        result = self._review_wizard()
+        result['context']['default_action'] = action
+        return result
+
     def action_start_review(self):
         return self.current_review_id.action_start()
 
@@ -393,3 +411,31 @@ class ReviewActivity(models.Model):
     _inherit = 'mail.activity'
 
     chargeback_review_id = fields.Many2one('gt.chargeback.review', ondelete='restrict', index=True)
+
+
+class ChecklistReview(models.Model):
+    _inherit = 'gt.chargeback.checklist'
+
+    review_status = fields.Selection([('missing', 'Missing'), ('collected', 'Collected but not reviewed'),
+        ('accepted', 'Internally accepted'), ('rejected', 'Rejected'), ('exception_requested', 'Exception requested'),
+        ('exception_approved', 'Exception approved'), ('exception_denied', 'Exception denied')], compute='_compute_review_status')
+
+    @api.depends('evidence_ids.active', 'case_id.current_review_id.line_ids.decision',
+                 'case_id.current_review_id.exception_ids.decision', 'status')
+    def _compute_review_status(self):
+        for requirement in self:
+            review = requirement.case_id.current_review_id
+            exceptions = review.exception_ids.filtered(lambda e: e.requirement_id == requirement
+                and e.checklist_revision == requirement.revision and e.evidence_fingerprint == review.evidence_fingerprint)
+            if exceptions.filtered(lambda e: e.decision == 'approved'):
+                requirement.review_status = 'exception_approved'
+            elif exceptions.filtered(lambda e: e.decision == 'pending'):
+                requirement.review_status = 'exception_requested'
+            elif review and review._requirement_satisfied(requirement):
+                requirement.review_status = 'accepted'
+            elif exceptions.filtered(lambda e: e.decision == 'rejected'):
+                requirement.review_status = 'exception_denied'
+            elif review.line_ids.filtered(lambda l: l.evidence_id in requirement.evidence_ids and l.decision == 'rejected'):
+                requirement.review_status = 'rejected'
+            else:
+                requirement.review_status = 'collected' if requirement.status == 'collected' else 'missing'

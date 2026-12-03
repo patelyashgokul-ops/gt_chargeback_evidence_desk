@@ -328,6 +328,7 @@ class Evidence(models.Model):
         case._editable()  # Parent row lock serializes quota and duplicate checks.
         case._touch_evidence()
         if previous:
+            previous = previous.with_env(self.env)
             previous.check_access('write')
             if previous.case_id != case or not previous.active or previous.category != vals.get('category'):
                 raise ValidationError(_('Only an active evidence revision in the same case and category may be superseded.'))
