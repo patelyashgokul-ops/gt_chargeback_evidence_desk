@@ -286,3 +286,13 @@ requirements matrix are retained in
 ``.test/048_chargeback_evidence_desk/phase_04/``. See REPORT.rst for executed
 checks and any remaining limitations. Phase 5 dashboards and scheduled reminders,
 and Phase 6 release packaging/store materials, remain future work.
+
+Company PDF business notes and evidence-index notes are copied into new approval
+snapshots. Renew approval to apply later changes; mandatory export protections
+and the evidence index cannot be disabled. Package and external-history provider
+accounts are preserved as immutable snapshots. Once external or financial
+history exists, provider/dispute identity cannot be reassigned to another case.
+A corrected financial event may retain the real provider identifier after its
+related original is reversed/rejected; only one active event for that provider
+identifier can exist. Original amounts, actor/time and verification remain in
+history.
