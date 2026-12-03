@@ -5,7 +5,7 @@ from odoo import api, fields, models, _, Command
 from odoo.exceptions import AccessError, ValidationError
 
 from .configuration import CATEGORIES
-from .collection import SOURCE_MODELS, SOURCE_FIELDS
+from .collection import SOURCE_MODELS, SOURCE_FIELDS, source_link_values
 
 
 class WizardMixin(models.AbstractModel):
@@ -18,11 +18,13 @@ class WizardMixin(models.AbstractModel):
 
     @api.model_create_multi
     def create(self, vals_list):
+        vals_list = [source_link_values(self, v, defaults=True) for v in vals_list]
         for vals in vals_list:
             self.env['gt.chargeback.case'].browse(vals.get('case_id') or self.env.context.get('default_case_id'))._editable()
         return super().create(vals_list)
 
     def write(self, vals):
+        vals = source_link_values(self, vals)
         self.check_access('write')
         self.case_id._editable()
         if 'case_id' in vals:
@@ -54,12 +56,18 @@ class CollectWizard(models.TransientModel):
     picking_ids = fields.Many2many('stock.picking', check_company=True)
     document_source_model = fields.Selection(SOURCE_MODELS)
     document_source_id = fields.Integer(string='Selected source document record ID')
+    document_source = fields.Reference(selection=SOURCE_MODELS, string='Selected Source Record')
     source_attachment_id = fields.Many2one('ir.attachment', string='Selected original attachment')
     generate_report = fields.Boolean(string='Collect standard PDF for selected source')
     category = fields.Selection(CATEGORIES, default='other', required=True, string='Selected document category')
     checklist_ids = fields.Many2many('gt.chargeback.checklist', check_company=True)
     permission_notice = fields.Text(compute='_compute_notice')
     preview = fields.Text(compute='_compute_preview')
+
+    @api.onchange('document_source')
+    def _onchange_document_source(self):
+        self.document_source_model = self.document_source._name if self.document_source else False
+        self.document_source_id = self.document_source.id if self.document_source else 0
 
     @api.depends_context('uid')
     def _compute_notice(self):
@@ -95,9 +103,12 @@ class CollectWizard(models.TransientModel):
                     evidence = Evidence._collect_source(self.case_id, source, category)
                     self._map_evidence(evidence, self.checklist_ids.filtered(lambda r: r.category == category))
             if self.source_attachment_id or self.generate_report:
-                if not self.document_source_model or not self.document_source_id:
+                if self.document_source:
+                    source = self.document_source
+                elif self.document_source_model and self.document_source_id:
+                    source = self.env[self.document_source_model].browse(self.document_source_id)
+                else:
                     raise ValidationError(_('Select an explicit supported source for the original attachment or standard report.'))
-                source = self.env[self.document_source_model].browse(self.document_source_id)
                 evidence = Evidence._collect_source(self.case_id, source, self.category,
                     source_attachment=self.source_attachment_id, report=self.generate_report)
                 self._map_evidence(evidence, self.checklist_ids)

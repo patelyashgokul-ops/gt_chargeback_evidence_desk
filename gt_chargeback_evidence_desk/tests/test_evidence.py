@@ -9,7 +9,7 @@ from odoo import Command, fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged, HttpCase
 from odoo.tests.common import new_test_user
-from odoo.tools.pdf import PdfWriter
+from odoo.tools.pdf import PdfWriter, ArrayObject, NameObject, NullObject, DictionaryObject, TextStringObject
 
 from .common import ChargebackCase, MODULE
 
@@ -284,6 +284,38 @@ class TestEvidence(Phase2Case):
 
     def test_t22_pdf(self):
         self.assertEqual(self.upload(self.new_case()).mimetype, 'application/pdf')
+
+    def test_pdf_local_initial_view(self):
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer._root_object[NameObject('/OpenAction')] = ArrayObject([
+            writer._pages.get_object()['/Kids'][0], NameObject('/FitH'), NullObject()])
+        output = io.BytesIO()
+        writer.write(output)
+        self.assertEqual(self.upload(self.new_case(), output.getvalue()).mimetype, 'application/pdf')
+
+    def test_pdf_text_is_not_an_action(self):
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.add_metadata({'/Title': 'Ordinary reference /JS /OpenAction text is not executable'})
+        output = io.BytesIO()
+        writer.write(output)
+        self.assertEqual(self.upload(self.new_case(), output.getvalue()).mimetype, 'application/pdf')
+
+    def test_pdf_active_actions_rejected(self):
+        case = self.new_case()
+        for javascript in (True, False):
+            writer = PdfWriter()
+            writer.add_blank_page(width=200, height=200)
+            if javascript:
+                writer.add_js("app.alert('Synthetic test only')")
+            else:
+                writer._root_object[NameObject('/OpenAction')] = DictionaryObject({
+                    NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.invalid/')})
+            output = io.BytesIO()
+            writer.write(output)
+            with self.subTest(javascript=javascript), self.assertRaises(ValidationError), self.cr.savepoint():
+                self.upload(case, output.getvalue())
 
     def test_t23_png(self):
         self.assertEqual(self.upload(self.new_case(), self.png, 'synthetic.png').mimetype, 'image/png')
@@ -709,6 +741,63 @@ class TestEvidence(Phase2Case):
         with self.assertRaises(AccessError), self.cr.savepoint():
             evidence.action_refresh()
 
+    def test_mapping_events_record_actual_changes(self):
+        self.requirement_a.category = 'communication'
+        case = self.new_case()
+        case.action_initialize_checklist()
+        evidence = self.upload(case, category='communication')
+        case.checklist_ids.write({'evidence_ids': [Command.link(evidence.id)]})
+        count = len(case.timeline_ids)
+        case.checklist_ids.write({'evidence_ids': [Command.link(evidence.id)]})
+        self.assertEqual(len(case.timeline_ids), count)
+        case.checklist_ids.write({'evidence_ids': [Command.unlink(evidence.id)]})
+        self.assertIn('evidence_unmapped', case.timeline_ids.mapped('event_type'))
+
+    def test_source_document_reference_workflow(self):
+        case = self.prepared_case()
+        attachment = self.env['ir.attachment'].create({'name': 'source.pdf', 'raw': self.pdf,
+            'res_model': 'sale.order', 'res_id': self.order.id, 'company_id': self.company_a.id})
+        wizard = self.as_user('gt.chargeback.collect.wizard', self.source_agent).create({'case_id': case.id,
+            'document_source': 'sale.order,%s' % self.order.id, 'source_attachment_id': attachment.id, 'category': 'order'})
+        wizard.action_collect()
+        self.assertEqual(len(case.evidence_ids), 1)
+        self.assertEqual(case.evidence_ids.attachment_id.raw.content, self.pdf)
+        self.assertEqual(attachment.res_id, self.order.id)
+
+    def test_document_reference_requires_case_link(self):
+        case = self.prepared_case()
+        wizard = self.as_user('gt.chargeback.collect.wizard', self.source_agent).create({'case_id': case.id,
+            'document_source': 'account.move,%s' % self.invoice.id, 'generate_report': True})
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            wizard.action_collect()
+
+    def test_case_commands_cannot_modify_sources(self):
+        case = self.prepared_case()
+        before = self.invoice.narration
+        for command in (Command.update(self.invoice.id, {'narration': 'Unwanted source modification'}),
+                        Command.delete(self.invoice.id), Command.create({'move_type': 'out_invoice', 'partner_id': self.partner.id})):
+            with self.subTest(command=command[0]), self.assertRaises(AccessError), self.cr.savepoint():
+                case.write({'invoice_ids': [command]})
+        self.assertEqual(self.invoice.narration, before)
+        self.assertTrue(self.invoice.exists())
+
+    def test_wizard_commands_cannot_modify_sources(self):
+        case = self.prepared_case()
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.as_user('gt.chargeback.collect.wizard', self.source_agent).create({'case_id': case.id,
+                'invoice_ids': [Command.update(self.invoice.id, {'narration': 'Unwanted modification'})]})
+        wizard = self.as_user('gt.chargeback.collect.wizard', self.source_agent).create({'case_id': case.id})
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            wizard.write({'picking_ids': [Command.delete(self.pickings[0].id)]})
+        self.assertTrue(self.pickings[0].exists())
+
+    def test_default_source_commands_cannot_modify_sources(self):
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.as_user('gt.chargeback.case', self.source_agent).with_context(default_invoice_ids=[Command.delete(self.invoice.id)]).create({
+                'company_id': self.company_a.id, 'provider_id': self.provider_a.id, 'currency_id': self.usd.id,
+                'disputed_amount': 850, 'external_dispute_id': 'DSP-CONTEXT-COMMAND'})
+        self.assertTrue(self.invoice.exists())
+
     def test_unrelated_attachment_injection(self):
         case = self.prepared_case()
         original = self.env['ir.attachment'].create({'name': 'file.pdf', 'raw': self.pdf,
@@ -753,7 +842,11 @@ class TestEvidence(Phase2Case):
 class TestEvidenceHttp(Phase2Case, HttpCase):
     def test_standard_report_snapshot_and_reuse(self):
         case = self.prepared_case()
-        self.env['ir.config_parameter'].set_param('report.url', self.base_url())
+        self.env['ir.config_parameter'].set_str('report.url', self.base_url())
+        # Build the real legacy-renderer CSS variants sequentially before
+        # wkhtmltopdf requests them in parallel through the shared test cursor.
+        for bundle in ('web.report_assets_common', 'web.report_assets_pdf'):
+            self.env['ir.qweb']._get_asset_bundle(bundle, css=True, js=False, autoprefix=True).css()
         before = self.env['ir.attachment'].search([('res_model', '=', 'sale.order'), ('res_id', '=', self.order.id)]).ids
         evidence = self.evidence_model(case)._collect_source(case, self.order.with_env(case.env), 'order', report=True)
         self.assertEqual(evidence.mimetype, 'application/pdf')

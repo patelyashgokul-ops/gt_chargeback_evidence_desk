@@ -135,7 +135,7 @@ the active revision they supersede. Manual statements and external references
 are clearly labeled; external references are never fetched by the server.
 
 Checklist and preparation readiness
-----------------------------------
+-----------------------------------
 Start Collection snapshots the reason's active requirement templates.
 Initialize Checklist safely handles eligible pre-existing cases; repeated
 initialization is idempotent. The 20.0.2.0.0 migration initializes Phase 1 cases

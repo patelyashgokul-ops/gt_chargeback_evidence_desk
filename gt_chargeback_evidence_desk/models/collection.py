@@ -14,6 +14,29 @@ RESPONSES = {'response_draft', 'transaction_summary', 'merchant_position', 'comm
              'fulfillment_explanation', 'refund_explanation', 'factual_notes'}
 
 
+def source_link_values(model, values, defaults=False):
+    """References may link/unlink records, never perform source-model CRUD.
+
+    Check context defaults as well as explicit RPC values before the ORM can
+    execute nested create/update/delete commands on a genuine business record.
+    """
+    values = dict(values)
+    for field in ('transaction_ids', 'payment_ids', 'invoice_ids', 'picking_ids'):
+        if field not in model._fields:
+            continue
+        if field not in values and defaults and 'default_' + field in model.env.context:
+            values[field] = model.env.context['default_' + field]
+        if field not in values or values[field] is False:
+            continue
+        commands = values[field]
+        if not isinstance(commands, (list, tuple)) or any(
+            not isinstance(command, (list, tuple)) or not command or command[0] not in (3, 4, 5, 6)
+            for command in commands
+        ):
+            raise AccessError(model.env._('Source references may only link or unlink existing records. Creating, modifying or deleting source documents through a chargeback case or wizard is forbidden.'))
+    return values
+
+
 class CollectionCase(models.Model):
     _inherit = 'gt.chargeback.case'
 
@@ -133,6 +156,7 @@ class CollectionCase(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        vals_list = [source_link_values(self, v, defaults=True) for v in vals_list]
         forbidden = {'checklist_revision', 'checklist_reason_id', 'evidence_ids', 'checklist_ids', 'response_revision_ids', 'shipment_scope', 'evidence_epoch'}
         if any(forbidden.intersection(v) for v in vals_list):
             raise AccessError(_('Evidence and checklist history are controlled by collection actions.'))
@@ -162,6 +186,7 @@ class CollectionCase(models.Model):
                     case._event(event, new='%s,%s' % (model, source.id))
 
     def write(self, vals):
+        vals = source_link_values(self, vals)
         if {'checklist_revision', 'checklist_reason_id', 'evidence_ids', 'checklist_ids', 'response_revision_ids', 'shipment_scope', 'evidence_epoch'}.intersection(vals):
             raise AccessError(_('Evidence and checklist history are controlled by collection actions.'))
         if 'reason_id' in vals and any(c.checklist_revision and c.reason_id.id != vals['reason_id'] for c in self):

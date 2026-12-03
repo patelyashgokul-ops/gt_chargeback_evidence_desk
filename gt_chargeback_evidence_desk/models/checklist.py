@@ -78,10 +78,15 @@ class Checklist(models.Model):
             raise AccessError(_('Requirement history cannot be rewritten.'))
         if any(not line.current for line in self):
             raise AccessError(_('Historical checklist revisions are immutable.'))
+        before = {line.id: set(line.with_context(active_test=False).evidence_ids.ids) for line in self}
         result = super().write(vals)
         for line in self:
             if 'evidence_ids' in vals:
-                line.case_id._event('evidence_mapped', new=line.code)
+                after = set(line.with_context(active_test=False).evidence_ids.ids)
+                if after - before[line.id]:
+                    line.case_id._event('evidence_mapped', new=','.join(map(str, sorted(after - before[line.id]))), reason=line.code)
+                if before[line.id] - after:
+                    line.case_id._event('evidence_unmapped', previous=','.join(map(str, sorted(before[line.id] - after))), reason=line.code)
             if {'not_applicable', 'applicability_reason'}.intersection(vals):
                 line.case_id._event('exception_proposed', new=line.code)
         return result

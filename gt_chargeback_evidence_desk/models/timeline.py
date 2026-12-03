@@ -13,7 +13,8 @@ EVENTS = [('created', 'Case created'), ('collection', 'Collection started'),
           ('evidence_superseded', 'Evidence superseded'), ('evidence_revised', 'Evidence revision created'),
           ('evidence_metadata', 'Evidence metadata updated'),
           ('checklist_initialized', 'Checklist initialized'), ('checklist_revised', 'Checklist revised'),
-          ('evidence_mapped', 'Evidence mapping changed'), ('exception_proposed', 'Applicability exception proposed'),
+          ('evidence_mapped', 'Evidence mapped to requirement'), ('evidence_unmapped', 'Evidence mapping removed'),
+          ('exception_proposed', 'Applicability exception proposed'),
           ('response_updated', 'Merchant response updated'), ('item_updated', 'Disputed items updated')]
 
 

@@ -14,13 +14,60 @@ import warnings
 from PIL import Image
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tools.pdf import PdfReader
+from odoo.tools.pdf import PdfReader, ArrayObject, DictionaryObject, IndirectObject
 
 from .configuration import CATEGORIES
 from .collection import SOURCE_MODELS
 
 SOURCES = [('odoo', 'Standard Odoo record'), ('report', 'Generated standard Odoo document'),
            ('upload', 'Manual uploaded document'), ('statement', 'Manual factual statement'), ('external', 'External reference')]
+
+
+def _pdf_name(value):
+    value = value.get_object() if isinstance(value, IndirectObject) else value
+    return re.sub(r'#([0-9a-fA-F]{2})', lambda m: chr(int(m[1], 16)), str(value))
+
+
+def _validate_pdf_objects(reader):
+    """Inspect bounded PDF structure without executing or expanding streams.
+
+    Keywords in ordinary text or image bytes are not executable PDF actions.
+    Resolve actual objects so encoded/compressed action dictionaries are checked
+    without falsely classifying harmless document content as script code.
+    """
+    pending, references, containers = [reader.trailer], set(), set()
+    forbidden_keys = {'/JavaScript', '/JS', '/Launch', '/AA', '/EmbeddedFiles', '/XFA',
+                      '/RichMediaContent', '/RichMediaSettings'}
+    forbidden_actions = {'/JavaScript', '/Launch', '/GoToR', '/GoToE', '/SubmitForm',
+                         '/ImportData', '/Rendition', '/Sound', '/Movie'}
+    examined = 0
+    while pending:
+        examined += 1
+        if examined > 100000:
+            raise ValueError('PDF structure exceeds the inspection limit')
+        node = pending.pop()
+        if isinstance(node, IndirectObject):
+            key = (node.idnum, node.generation)
+            if key in references:
+                continue
+            references.add(key)
+            node = node.get_object()
+        if isinstance(node, (DictionaryObject, ArrayObject)):
+            if id(node) in containers:
+                continue
+            containers.add(id(node))
+            if len(containers) > 20000:
+                raise ValueError('PDF object count exceeds the inspection limit')
+        if isinstance(node, DictionaryObject):
+            if forbidden_keys.intersection(_pdf_name(key) for key in node):
+                raise ValueError('Active or embedded PDF content')
+            if _pdf_name(node.get('/S')) in forbidden_actions or _pdf_name(node.get('/Type')) == '/EmbeddedFile':
+                raise ValueError('Unsupported PDF action or embedded file')
+            if _pdf_name(node.get('/Subtype')) in ('/RichMedia', '/3D', '/Movie', '/Sound'):
+                raise ValueError('Unsupported embedded PDF media')
+            pending.extend(node.values())
+        elif isinstance(node, ArrayObject):
+            pending.extend(node)
 
 
 def validate_file(data, filename, mimetype, limit, translate):
@@ -40,9 +87,18 @@ def validate_file(data, filename, mimetype, limit, translate):
             reader = PdfReader(io.BytesIO(data), strict=True)
             if reader.is_encrypted or not len(reader.pages):
                 raise ValueError('Encrypted or empty PDF')
-            # Reject active PDF features. This is format validation, not malware scanning.
-            if re.search(rb'/(JavaScript|JS|Launch|EmbeddedFile|OpenAction|AA)\b', data):
-                raise ValueError('Active PDF content')
+            # This is structural format validation, not malware scanning.
+            _validate_pdf_objects(reader)
+            # Qt's standard Odoo renderer uses an OpenAction destination array
+            # to select the initial page/zoom. It is not an executable action.
+            # Permit only local page-view destinations, never action dictionaries.
+            action = reader.trailer['/Root'].get('/OpenAction')
+            if action is not None:
+                action = action.get_object() if hasattr(action, 'get_object') else action
+                if not isinstance(action, ArrayObject) or len(action) < 2 or str(action[1]) not in {
+                    '/XYZ', '/Fit', '/FitH', '/FitV', '/FitR', '/FitB', '/FitBH', '/FitBV',
+                }:
+                    raise ValueError('Unsupported automatic PDF action')
         else:
             if not (data.startswith(b'\x89PNG\r\n\x1a\n') if ext == 'png' else data.startswith(b'\xff\xd8\xff')):
                 raise ValueError('Image signature')
