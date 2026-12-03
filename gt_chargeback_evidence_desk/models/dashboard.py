@@ -236,6 +236,29 @@ class DashboardCase(models.Model):
     _inherit = 'gt.chargeback.case'
 
     disputed_amount = fields.Monetary(aggregator=None)
+    dashboard_ready = fields.Boolean(compute='_compute_dashboard_flags', search='_search_dashboard_ready', string='Current Package Ready')
+    dashboard_missing = fields.Boolean(compute='_compute_dashboard_flags', search='_search_dashboard_missing', string='Unresolved Mandatory Evidence')
+
+    def _compute_dashboard_flags(self):
+        service = self.env['gt.chargeback.dashboard']
+        for c in self:
+            c.dashboard_ready = c._dashboard_package_ready()
+            c.dashboard_missing = c.state in OPEN and bool(service._missing(c))
+
+    def _search_dashboard_flag(self, operator, value, flag):
+        self._require_role()
+        if operator not in ('=', '!=') or type(value) is not bool:
+            raise ValidationError(_('Use a boolean operational queue filter.'))
+        service = self.env['gt.chargeback.dashboard']
+        cases = service._cases([('state', 'in', list(OPEN))])
+        selected = cases.filtered(lambda c: c._dashboard_package_ready() if flag == 'ready' else bool(service._missing(c)))
+        return [('id', 'in' if (operator == '=') == value else 'not in', selected.ids)]
+
+    def _search_dashboard_ready(self, operator, value):
+        return self._search_dashboard_flag(operator, value, 'ready')
+
+    def _search_dashboard_missing(self, operator, value):
+        return self._search_dashboard_flag(operator, value, 'missing')
 
     def _dashboard_package_ready(self):
         """Lightweight indicators only; full verification stays at controlled boundaries."""
