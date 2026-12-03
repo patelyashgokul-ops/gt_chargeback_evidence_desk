@@ -130,6 +130,16 @@ class TestReview(ChargebackCase):
         old.action_supersede()
         self.assertEqual(digest(case._review_material()), digest(case.with_context(active_test=False)._review_material()))
 
+    def test_independent_reviewer_cannot_forge_manager_exception_audit(self):
+        review = self.accepted()
+        with self.assertRaises(AccessError):
+            review._approve(self_reason='Falsely claimed manager self-review exception')
+        self.assertEqual(review.status, 'in_review')
+        self.assertFalse(review.case_id.approval_ids)
+        review._approve(self_reason='   ')
+        self.assertEqual(review.case_id.current_approval_id.payload['self_review'], '')
+        self.assertFalse(review.case_id.timeline_ids.filtered(lambda e: e.event_type == 'self_review_exception'))
+
     def test_t08_t09_reviewer_eligibility(self):
         case = self.prepared()
         for user in (self.agent_a, self.agent_b, self.reviewer_b, self.portal, self.outsider):

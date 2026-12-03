@@ -201,6 +201,8 @@ class Review(models.Model):
             raise ValidationError(_('Approval policy changed; withdraw and request a new review.'))
         warnings = self._validate_approval_material()
         contributors = case._material_contributors() | {self.requested_by.id}
+        if self_reason.strip() and (self.env.uid not in contributors or not manager(self.env) or not self.policy_snapshot.get('allow_manager_self_review')):
+            raise AccessError(_('Self-review exceptions are limited to contributing managers under the explicit company policy.'))
         if self.env.uid in contributors:
             if not self.policy_snapshot.get('allow_manager_self_review') or not manager(self.env) or not self_reason.strip():
                 raise AccessError(_('Independent review is required. A configured manager exception requires a case-specific justification.'))
@@ -215,6 +217,9 @@ class Review(models.Model):
                 'late': bool(late), 'uncertain_deadline': uncertain}
 
     def _approve(self, self_reason='', warning_reason='', deadline_reason=''):
+        self_reason = (self_reason or '').strip()
+        warning_reason = (warning_reason or '').strip()
+        deadline_reason = (deadline_reason or '').strip()
         # A savepoint also protects callers that catch a validation exception.
         with self.env.cr.savepoint():
             acknowledgements = self._validate_approval(self_reason, warning_reason, deadline_reason)
