@@ -54,6 +54,13 @@ class Case(models.Model):
         return super(Case, clean).create(vals_list)
 
     def write(self, vals):
+        if {'provider_id', 'external_dispute_id'}.intersection(vals):
+            for case in self:
+                case._review_lock()
+                if (case.submission_ids or case.outcome_ids or case.financial_event_ids or case.settlement_ids) and any(
+                    (case[field].id if field == 'provider_id' else case[field]) != value
+                    for field, value in vals.items() if field in ('provider_id', 'external_dispute_id')):
+                    raise ValidationError(_('Provider and dispute identity cannot be reassigned after external or financial history exists. Preserve this history and create the correct case separately.'))
         if OWNED.intersection(vals):
             raise AccessError(_('External history and settlement are controlled by business actions.'))
         return super().write(vals)
@@ -132,7 +139,7 @@ class Case(models.Model):
             if self.settlement_verified:
                 raise ValidationError(_('Settlement is already confirmed. Record a correction or new financial event first.'))
             self.env['gt.chargeback.settlement']._insert_history({'name': '%s/SET/%03d' % (self.name, len(self.settlement_ids) + 1),
-                'case_id': self.id, 'external_dispute_id': self.external_dispute_id, 'recorded_by': self.env.uid,
+                'case_id': self.id, 'provider_id': self.provider_id.id, 'external_dispute_id': self.external_dispute_id, 'recorded_by': self.env.uid,
                 'recorded_at': fields.Datetime.now(), 'explanation': reason, 'principal_debited': self.principal_debited,
                 'principal_returned': self.principal_returned, 'net_fees': self.net_fees, 'net_cash_impact': self.net_cash_impact,
                 'events': {'ids': self.financial_event_ids.filtered(lambda e: e.status == 'verified').ids}, 'unusual_acknowledged': acknowledged})

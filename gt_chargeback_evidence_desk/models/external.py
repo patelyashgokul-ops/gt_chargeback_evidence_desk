@@ -18,7 +18,7 @@ class ExternalHistory(models.AbstractModel):
     name = fields.Char(required=True)
     case_id = fields.Many2one('gt.chargeback.case', required=True, check_company=True, ondelete='restrict', index=True)
     company_id = fields.Many2one(related='case_id.company_id', store=True, index=True)
-    provider_id = fields.Many2one(related='case_id.provider_id', store=True, index=True)
+    provider_id = fields.Many2one('gt.chargeback.provider', required=True, check_company=True, ondelete='restrict', index=True)
     external_dispute_id = fields.Char(required=True)
     recorded_by = fields.Many2one('res.users', required=True, ondelete='restrict')
     recorded_at = fields.Datetime(required=True)
@@ -44,7 +44,7 @@ class ExternalHistory(models.AbstractModel):
             evidence.check_access('read')
             if evidence.case_id != case:
                 raise ValidationError(_('Supporting evidence must belong to this case.'))
-        return {'case_id': case.id, 'external_dispute_id': case.external_dispute_id, 'recorded_by': self.env.uid,
+        return {'case_id': case.id, 'provider_id': case.provider_id.id, 'external_dispute_id': case.external_dispute_id, 'recorded_by': self.env.uid,
             'recorded_at': fields.Datetime.now(), 'explanation': explanation.strip(), 'supporting_evidence_id': evidence.id if evidence else False}
 
 

@@ -706,3 +706,21 @@ def test_financial_correction_preserves_provider_identifier(self):
     self.assertEqual(len(c.financial_event_ids),2)
     with self.assertRaises(ValidationError):model._propose(c,vals)
 TestPhase4.test_financial_correction_preserves_provider_identifier=test_financial_correction_preserves_provider_identifier
+
+
+def test_provider_history_snapshot_and_case_identity(self):
+    c=self.approved();p=self.pack(c)
+    original_provider=p.provider_id
+    c.with_user(self.manager_a)._reopen_approval('Correct account before external submission',True)
+    replacement=self.env['gt.chargeback.provider'].create({'name':'Corrected synthetic account','company_id':c.company_id.id,
+        'provider_type':'stripe','merchant_reference':'CORRECTED-MERCHANT'})
+    c.with_user(self.agent_a).write({'provider_id':replacement.id})
+    self.assertEqual(p.provider_id,original_provider)
+    p.action_verify_integrity()
+    e=self.event(c,'principal_debit',850,'IDENTITY-DEBIT')
+    self.assertEqual(e.provider_id,replacement)
+    for vals in ({'provider_id':original_provider.id},{'external_dispute_id':'REASSIGNED'}):
+        with self.assertRaises(ValidationError):c.with_user(self.agent_a).write(vals)
+    self.assertEqual(e.provider_id,replacement)
+    self.assertEqual(c.provider_id,replacement)
+TestPhase4.test_provider_history_snapshot_and_case_identity=test_provider_history_snapshot_and_case_identity

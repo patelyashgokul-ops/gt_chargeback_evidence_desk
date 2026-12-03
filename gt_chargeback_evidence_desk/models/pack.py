@@ -43,7 +43,7 @@ class Pack(models.Model):
     name = fields.Char(required=True)
     case_id = fields.Many2one('gt.chargeback.case', required=True, check_company=True, ondelete='restrict', index=True)
     company_id = fields.Many2one(related='case_id.company_id', store=True, index=True)
-    provider_id = fields.Many2one(related='case_id.provider_id', store=True, index=True)
+    provider_id = fields.Many2one('gt.chargeback.provider', required=True, check_company=True, ondelete='restrict', index=True)
     version = fields.Integer(required=True)
     approval_id = fields.Many2one('gt.chargeback.approval', required=True, check_company=True, ondelete='restrict')
     approval_version = fields.Integer(related='approval_id.version', string='Approval version')
@@ -200,7 +200,7 @@ class Pack(models.Model):
             now = fields.Datetime.now()
             version = max(case.pack_ids.mapped('version') or [0]) + 1
             pack = self._insert_history({'name': '%s/PACK/%03d' % (case.name, version), 'case_id': case.id,
-                'version': version, 'approval_id': approval.id, 'package_type': approval.payload['material']['response_decision'],
+                'version': version, 'provider_id': case.provider_id.id, 'approval_id': approval.id, 'package_type': approval.payload['material']['response_decision'],
                 'response_decision': approval.payload['material']['response_decision'], 'status': 'generating',
                 'generated_by': self.env.uid, 'generated_at': now, 'dispute_reference': ext['dispute'],
                 'disputed_amount': float(ext['amount']), 'currency_id': case.currency_id.id,
