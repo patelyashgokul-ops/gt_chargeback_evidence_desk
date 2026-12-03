@@ -270,7 +270,7 @@ class FinancialEvent(models.Model):
     reversed_at = fields.Datetime()
     duplicate_acknowledgement = fields.Text()
     _positive = models.Constraint('CHECK(amount > 0)', 'Financial amounts must be positive.')
-    _reference_unique = models.UniqueIndex('(company_id, provider_id, external_reference) WHERE external_reference IS NOT NULL', 'This provider financial event is already recorded.')
+    _reference_unique = models.UniqueIndex("(company_id, provider_id, external_reference) WHERE external_reference IS NOT NULL AND status IN ('unverified', 'verified')", 'This provider financial event is already recorded.')
 
     @api.model
     def _propose(self, case, values, evidence=None, acknowledgement=''):
@@ -286,8 +286,14 @@ class FinancialEvent(models.Model):
                 if not acknowledgement.strip():
                     raise ValidationError(_('Without a reliable external identifier, a manager must acknowledge duplicate risk.'))
             original = self.browse(values.get('original_event_id')).exists()
-            if original and (original.case_id != case or original.status != 'reversed'):
-                raise ValidationError(_('Corrections must reference a reversed event on this case.'))
+            if original and (original.case_id != case or original.status not in ('reversed', 'rejected')):
+                raise ValidationError(_('Corrections must reference a reversed or rejected event on this case.'))
+            if ref:
+                prior = self.search([('company_id', '=', case.company_id.id), ('provider_id', '=', case.provider_id.id), ('external_reference', '=', ref)])
+                if prior.filtered(lambda e: e.status in ('unverified', 'verified')):
+                    raise ValidationError(_('This active provider financial event is already recorded.'))
+                if prior and (not original or original not in prior):
+                    raise ValidationError(_('Reusing a corrected provider reference requires the related reversed or rejected original event.'))
             vals.update(name='%s/FIN/%03d' % (case.name, len(case.financial_event_ids) + 1),
                 event_type=values['event_type'], amount=amount, currency_id=currency.id, event_date=date,
                 external_reference=ref or False, conversion_status='unavailable', duplicate_acknowledgement=acknowledgement,

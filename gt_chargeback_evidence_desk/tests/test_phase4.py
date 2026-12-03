@@ -685,3 +685,24 @@ def test_browser_manager_financial_actions(self):
         })().catch(console.error);
     """,login='cb_manager_a',timeout=120)
 TestPhase4Ui.test_browser_manager_financial_actions=test_browser_manager_financial_actions
+
+
+def test_financial_correction_preserves_provider_identifier(self):
+    c=self.prepared()
+    original=self.event(c,'principal_debit',850,'PROVIDER-CORRECTED')
+    original.with_user(self.manager_a)._verify()
+    original.with_user(self.manager_a)._reverse('Original amount was transcribed incorrectly')
+    vals={'event_type':'principal_debit','amount':800,'currency_id':c.currency_id.id,'event_date':fields.Date.today(),
+        'external_reference':'PROVIDER-CORRECTED','explanation':'Provider statement confirms amount 800','original_event_id':original.id}
+    model=self.as_user('gt.chargeback.financial.event')
+    with self.assertRaises(ValidationError):model._propose(c,dict(vals,original_event_id=False))
+    correction=model._propose(c,vals)
+    correction.with_user(self.manager_a)._verify()
+    self.assertEqual(original.amount,850)
+    self.assertEqual(original.status,'reversed')
+    self.assertEqual(correction.external_reference,original.external_reference)
+    self.assertEqual(correction.original_event_id,original)
+    self.assertEqual(c.principal_debited,800)
+    self.assertEqual(len(c.financial_event_ids),2)
+    with self.assertRaises(ValidationError):model._propose(c,vals)
+TestPhase4.test_financial_correction_preserves_provider_identifier=test_financial_correction_preserves_provider_identifier
