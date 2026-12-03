@@ -10,7 +10,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged, HttpCase
 from odoo.tests.common import ChromeBrowser
 from .common import NOW, MODULE
-from .test_phase4 import TestPhase4
+from .test_phase4 import TestPhase4, TestPhase4Http
 from ..models.analytics import safe_text
 from ..models import dashboard as dashboard_module
 
@@ -554,3 +554,28 @@ class TestDashboardUi(TestPhase5, HttpCase):
 for _name in dir(TestPhase5):
     if _name.startswith('test_') and _name not in TestDashboardUi.__dict__:
         setattr(TestDashboardUi, _name, None)
+
+
+@tagged('post_install', '-at_install', 'chargeback_phase5_http', '-chargeback_phase4_http')
+class TestManagementHttp(TestPhase4Http):
+    test_p37_p38_p39_p40_actual_downloads = None
+
+    def test_management_and_csv_direct_routes(self):
+        self.new_case()
+        wizard=self.as_user('gt.chargeback.analytics.wizard',self.manager_a).create({'company_id':self.company_a.id})
+        csv_url=wizard.action_csv()['url']
+        pdf_url='/report/pdf/gt_chargeback_evidence_desk.management_summary/%s'%wizard.id
+        self.authenticate('cb_manager_a','test-password')
+        permitted=self.url_open(csv_url)
+        self.assertEqual(permitted.status_code,200)
+        self.assertEqual(permitted.content,wizard.export_file.content)
+        response=self.url_open(pdf_url)
+        self.assertEqual(response.status_code,200)
+        self.assertTrue(response.content.startswith(b'%PDF'))
+        for login in ('cb_agent_a','cb_agent_b','cb_unauthorized','p4_portal',None):
+            self.authenticate(login,'test-password' if login else None)
+            for url in (csv_url,pdf_url):
+                response=self.url_open(url)
+                self.assertNotEqual(response.content,permitted.content)
+                self.assertFalse(response.content.startswith(b'%PDF'))
+                self.assertLess(response.status_code,500)
