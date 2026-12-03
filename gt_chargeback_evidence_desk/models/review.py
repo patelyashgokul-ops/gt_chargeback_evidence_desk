@@ -227,7 +227,11 @@ class Review(models.Model):
             case = self.case_id
             version = len(case.approval_ids) + 1
             manifest = [line._manifest() for line in self.line_ids.sorted('id') if line.decision == 'accepted']
+            company = case.company_id
             payload = {'schema': 1, 'material': self.material_snapshot, 'review': self.id,
+                'external_business': {'name': company.name, 'address': company.partner_id.contact_address,
+                    'email': company.email, 'phone': company.phone,
+                    'received_at': fields.Datetime.to_string(case.received_at)},
                 'review_version': self.version, 'review_notes': review_notes, 'policy': self.policy_snapshot, 'self_review': self_reason,
                 'approved_by': self.env.uid, 'approved_at': fields.Datetime.to_string(fields.Datetime.now()),
                 'evidence': manifest, 'exceptions': [e._manifest() for e in self.exception_ids.sorted('id') if e.decision == 'approved'],
@@ -468,7 +472,7 @@ class Approval(models.Model):
         reasons = []
         if case.known_source_discrepancy:
             reasons.append('known_source_discrepancy_requires_renewed_review')
-        if self.status != 'current' or case.current_approval_id != self or case.state != 'approved':
+        if self.status != 'current' or case.current_approval_id != self or case.state not in ('approved', 'pack_ready', 'submitted'):
             reasons.append('approval_not_current')
         if digest(self.payload) != self.fingerprint:
             reasons.append('snapshot_integrity_mismatch')
