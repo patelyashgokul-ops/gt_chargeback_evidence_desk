@@ -30,6 +30,8 @@ EVENTS += [(key, label) for key, label in [
     ('source_discrepancy', 'Known source discrepancy identified'), ('source_resolved', 'Source discrepancy resolved')]]
 
 
+EVENTS += [(v, v.replace('_', ' ').title()) for v in ('pack_generated', 'submission_recorded', 'outcome_recorded', 'financial_proposed', 'financial_verified', 'financial_reversed', 'settlement_confirmed', 'settlement_invalidated', 'amendment_authorized')]
+
 class Timeline(models.Model):
     _name = 'gt.chargeback.timeline'
     _description = 'Append-only chargeback business event'

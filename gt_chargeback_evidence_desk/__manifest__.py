@@ -4,7 +4,7 @@
     'author': 'Golok Technology',
     'support': 'patelyash.gokul@gmail.com',
     'category': 'Accounting',
-    'version': '20.0.3.0.0',
+    'version': '20.0.4.0.0',
     'license': 'OPL-1',
     'depends': ['mail', 'sale_stock', 'account_payment'],
     'data': [
@@ -18,6 +18,8 @@
         'views/menus.xml',
         'data/review.xml',
         'views/review_views.xml',
+        'report/response.xml',
+        'views/phase4_views.xml',
     ],
     'post_init_hook': 'post_init_hook',
     'application': True,
