@@ -124,7 +124,7 @@ class Review(models.Model):
             raise ValidationError(_('The evidence, checklist, response or case changed. Withdraw and request a new review.'))
 
     def _requirement_satisfied(self, requirement):
-        exceptions = self.exception_ids.filtered(lambda e: e.requirement_id == requirement and e.decision == 'approved'
+        exceptions = self.exception_ids.filtered(lambda e: e.requirement_id == requirement and e.decision == 'approved' and not e.superseded
             and e.checklist_revision == self.case_id.checklist_revision and e.evidence_fingerprint == self.evidence_fingerprint)
         if exceptions:
             return True
@@ -161,6 +161,11 @@ class Review(models.Model):
         if self.status != 'in_review':
             raise ValidationError(_('Start the review before approving.'))
         case = self.case_id
+        policy = case._policy()
+        policy.lock_for_update()
+        policy.invalidate_recordset()
+        if self.policy_snapshot != {'independent_required': True, 'allow_manager_self_review': policy.allow_manager_self_review}:
+            raise ValidationError(_('Approval policy changed; withdraw and request a new review.'))
         case._validate_review_request(approval=True)
         if self.line_ids.filtered(lambda l: l.decision in ('pending', 'clarification')):
             raise ValidationError(_('Resolve every evidence decision before approval.'))
@@ -207,7 +212,9 @@ class Review(models.Model):
             self._update_history({'status': 'approved', 'decision': 'approved', 'reviewed_by': self.env.uid,
                 'completed_at': fields.Datetime.now(), 'approval_id': approval.id,
                 'self_review_justification': self_reason, 'warning_acknowledgements': acknowledgements})
-            case._workflow_write({'state': 'approved', 'current_approval_id': approval.id})
+            if case.known_source_discrepancy:
+                case._event('source_resolved', reason='Renewed internal review verified current collected source revisions.')
+            case._workflow_write({'state': 'approved', 'current_approval_id': approval.id, 'known_source_discrepancy': False})
             case._close_review_activity(self)
             if self_reason:
                 case._event('self_review_exception', new=self.name, reason=self_reason)
@@ -320,6 +327,7 @@ class ExceptionRequest(models.Model):
     explanation = fields.Text(required=True)
     alternative_ids = fields.Many2many('gt.chargeback.evidence', check_company=True)
     business_impact = fields.Text(required=True)
+    superseded = fields.Boolean(default=False)
     reviewer_comments = fields.Text()
     decision = fields.Selection([(s, s.title()) for s in ('pending', 'approved', 'rejected', 'withdrawn', 'superseded')], required=True, default='pending', index=True)
     decided_by = fields.Many2one('res.users', ondelete='restrict')
@@ -417,6 +425,8 @@ class Approval(models.Model):
         case._require_role()
         case.check_access('read')
         reasons = []
+        if case.known_source_discrepancy:
+            reasons.append('known_source_discrepancy_requires_renewed_review')
         if self.status != 'current' or case.current_approval_id != self or case.state != 'approved':
             reasons.append('approval_not_current')
         if digest(self.payload) != self.fingerprint:

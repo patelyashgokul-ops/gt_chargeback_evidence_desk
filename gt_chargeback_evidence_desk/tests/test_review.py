@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from odoo import fields, Command
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import tagged, HttpCase
 from odoo.tests.common import new_test_user
 
 from .common import ChargebackCase, MODULE
@@ -93,6 +93,19 @@ class TestReview(ChargebackCase):
         self.assertEqual(exception.review_id, case.current_review_id)
         self.assertEqual(exception.decision, 'pending')
         self.assertEqual(case.current_review_id.review_readiness, 0)
+
+    def test_pending_exception_resubmission(self):
+        case = self.prepared(complete=False)
+        self.exception(case)
+        case.action_request_review()
+        old = case.current_review_id.with_user(self.reviewer_a)
+        old.action_start()
+        old._finish('changes_requested', 'Clarify exception request', 'Confirm source unavailability')
+        case.action_request_review()
+        self.assertEqual(case.current_review_id.version, 2)
+        self.assertEqual(len(case.current_review_id.exception_ids), 1)
+        self.assertEqual(case.current_review_id.exception_ids.decision, 'pending')
+        self.assertEqual(old.exception_ids.decision, 'superseded')
 
     def test_t08_t09_reviewer_eligibility(self):
         case = self.prepared()
@@ -452,6 +465,59 @@ class TestReview(ChargebackCase):
             wizard.action_confirm()
 
 
+    def test_t28_t61_stale_evidence_revision_blocks(self):
+        review = self.accepted()
+        evidence = review.line_ids.evidence_id
+        self.env.cr.execute('UPDATE gt_chargeback_evidence SET active = false WHERE id = %s', [evidence.id])
+        evidence.invalidate_recordset()
+        with self.assertRaises(ValidationError):
+            review._approve()
+        self.assertFalse(review._requirement_satisfied(review.case_id.checklist_ids))
+
+    def test_actual_checksum_tampering(self):
+        case = self.prepared()
+        evidence = case.evidence_ids
+        self.env.cr.execute('UPDATE gt_chargeback_evidence SET checksum = %s WHERE id = %s', ['0' * 64, evidence.id])
+        evidence.invalidate_recordset()
+        with self.assertRaises(ValidationError):
+            evidence._verify_integrity()
+
+    def test_policy_change_requires_new_review(self):
+        review = self.accepted()
+        self.policy.write({'allow_manager_self_review': True})
+        with self.assertRaises(ValidationError):
+            review._approve()
+
+    def test_reassignment_requires_reason_after_start(self):
+        review = self.requested()
+        review.action_start()
+        with self.assertRaises(ValidationError):
+            review.case_id.with_user(self.manager_a)._reassign_reviewer(self.manager_a, '')
+
+    def test_review_acceptance_is_separate_from_collection(self):
+        review = self.requested()
+        self.assertEqual(review.case_id.completeness, 100)
+        self.assertEqual(review.case_id.checklist_ids.review_status, 'collected')
+        review.action_start()
+        review.line_ids._decide('accepted')
+        self.assertEqual(review.case_id.checklist_ids.review_status, 'accepted')
+
+    def test_approval_does_not_close_unrelated_activities(self):
+        review = self.accepted()
+        case = review.case_id
+        activity = case.activity_schedule('mail.mail_activity_data_todo', user_id=self.agent_a.id, summary='Unrelated follow up')
+        review._approve()
+        self.assertTrue(activity.exists())
+
+    def test_reopening_requires_confirmation_and_reason(self):
+        case = self.approved().with_user(self.manager_a)
+        for reason, confirmed in [('', True), ('Correction', False)]:
+            with self.assertRaises(ValidationError):
+                case._reopen_approval(reason, confirmed)
+        with self.assertRaises(ValidationError):
+            case.current_review_id._finish('withdrawn', 'Cannot withdraw approved review')
+
+
 @tagged('post_install', '-at_install', 'chargeback_phase3')
 class TestReviewShipments(Phase2Case):
     def test_t31_t32_two_shipment_pod_review(self):
@@ -468,7 +534,7 @@ class TestReviewShipments(Phase2Case):
         two = self.upload(case, data=document(color='second'), delivery=self.pickings[1])
         case.checklist_ids.write({'evidence_ids': [Command.link(two.id)]})
         # Standard source access is not elevated for reviewers.
-        self.reviewer_a.write({'group_ids': [Command.link(self.env.ref('sales_team.group_sale_salesman').id),
+        self.reviewer_a.write({'group_ids': [Command.link(self.env.ref('sales_team.group_sale_manager').id),
             Command.link(self.env.ref('stock.group_stock_user').id)]})
         case.action_request_review()
         review = case.current_review_id.with_user(self.reviewer_a)
@@ -477,3 +543,110 @@ class TestReviewShipments(Phase2Case):
             line._decide('accepted')
         self.assertTrue(review._requirement_satisfied(case.checklist_ids))
         self.assertEqual(set(review.line_ids.evidence_id.delivery_id.ids), set(self.pickings.ids))
+
+    def test_t43_t84_t85_source_changes_preserve_snapshot(self):
+        policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_a.id)])
+        policy.write({'default_reviewer_id': self.reviewer_a.id})
+        self.requirement_a.write({'category': 'order'})
+        self.reviewer_a.write({'group_ids': [Command.link(self.env.ref('sales_team.group_sale_manager').id)]})
+        case = self.prepared_case(response_decision='contest', response_draft='DSP-DEMO-001 factual response',
+            response_deadline=self.future(), deadline_source='Synthetic deadline', deadline_verified=True)
+        case.action_start_collection()
+        evidence = self.collect(case)
+        case.checklist_ids.write({'evidence_ids': [Command.link(evidence.id)]})
+        case.action_request_review()
+        review = case.current_review_id.with_user(self.reviewer_a)
+        review.action_start()
+        review.line_ids._decide('accepted')
+        review._approve()
+        approval = case.current_approval_id
+        fingerprint, payload = approval.fingerprint, approval.payload
+        self.order.order_line[:1].write({'price_unit': 510})
+        self.assertEqual(approval.fingerprint, fingerprint)
+        self.assertEqual(approval.payload, payload)
+        result = approval.with_user(self.reviewer_a).check_usability()
+        self.assertFalse(result['usable'])
+        self.assertTrue(any(r.startswith('source_discrepancy:') for r in result['reasons']))
+        case.with_user(self.reviewer_a).action_check_approval()
+        self.assertTrue(case.known_source_discrepancy)
+
+
+@tagged('post_install', '-at_install', 'chargeback_phase3_ui')
+class TestReviewUi(ChargebackCase, HttpCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.requirement_a.write({'category': 'other'})
+        policy = cls.env['gt.chargeback.policy'].search([('company_id', '=', cls.company_a.id)])
+        policy.write({'default_reviewer_id': cls.reviewer_a.id})
+        (cls.reviewer_a | cls.manager_a).write({'password': 'test-password'})
+
+    def _pending_case(self):
+        case = TestReview.prepared(self)
+        case.action_request_review()
+        return case
+
+    def test_browser_review_case_approval(self):
+        case = self._pending_case()
+        action = self.env.ref(MODULE + '.action_cases')
+        self.browser_js('/odoo/action-%s/%s' % (action.id, case.id), """
+            (async () => {
+                const wait = async fn => {for(let i=0;i<300;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,100));}throw Error('Review UI timeout');};
+                await wait(()=>document.querySelector('.o_form_view'));
+                for(const label of ['Evidence Review','Exceptions','Review History','Approval History']){
+                    if(![...document.querySelectorAll('.o_notebook .nav-link')].some(t=>t.textContent.trim()===label))throw Error('Missing '+label);
+                }
+                document.querySelector('button[name="action_start_review"]').click();
+                await new Promise(r=>setTimeout(r,700));
+                [...document.querySelectorAll('.o_notebook .nav-link')].find(t=>t.textContent.trim()==='Evidence Review').click();
+                const decide=await wait(()=>document.querySelector('[name="review_line_ids"] button[name="action_decide"]'));
+                decide.click();
+                await wait(()=>document.querySelector('.modal button[name="action_confirm"]'));
+                document.querySelector('.modal button[name="action_confirm"]').click();
+                await wait(()=>!document.querySelector('.modal'));
+                document.querySelector('button[name="action_approve_review"]').click();
+                await wait(()=>document.querySelector('.modal button[name="action_confirm"]'));
+                document.querySelector('.modal button[name="action_confirm"]').click();
+                await wait(()=>!document.querySelector('.modal'));
+                await wait(()=>document.querySelector('[name="current_approval_id"] a'));
+                if(document.querySelector('button[name="action_reopen_approved"]'))throw Error('Reviewer sees manager reopening');
+                console.log('test successful');
+            })().catch(console.error);
+        """, login='cb_reviewer_a', timeout=120)
+
+    def test_browser_review_queue(self):
+        self._pending_case()
+        action = self.env.ref(MODULE + '.action_my_reviews')
+        self.browser_js('/odoo/action-%s' % action.id, """
+            (async()=>{for(let i=0;i<300;i++){
+                if(document.querySelector('.o_list_view .o_data_row')){
+                    if(!document.querySelector('.o_searchview'))throw Error('Missing review search');
+                    console.log('test successful');return;
+                }await new Promise(r=>setTimeout(r,100));}throw Error('Review queue did not render');})().catch(console.error);
+        """, login='cb_reviewer_a', timeout=120)
+
+    def test_browser_approval_history(self):
+        case = self._pending_case()
+        review = case.current_review_id.with_user(self.reviewer_a)
+        review.action_start()
+        review.line_ids._decide('accepted')
+        review._approve()
+        action = self.env.ref(MODULE + '.action_approvals')
+        self.browser_js('/odoo/action-%s/%s' % (action.id, case.current_approval_id.id), """
+            (async()=>{for(let i=0;i<300;i++){
+                if(document.querySelector('[name="fingerprint"]')){
+                    if(document.querySelector('.o_form_button_save')||document.querySelector('.o_form_button_create'))throw Error('Historical snapshot is editable');
+                    if(!document.body.textContent.includes('Immutable internal approval'))throw Error('Missing approval explanation');
+                    console.log('test successful');return;
+                }await new Promise(r=>setTimeout(r,100));}throw Error('Approval history did not render');})().catch(console.error);
+        """, login='cb_reviewer_a', timeout=120)
+
+    def test_browser_manager_settings(self):
+        policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_a.id)])
+        action = self.env.ref(MODULE + '.action_policy')
+        self.browser_js('/odoo/action-%s/%s' % (action.id, policy.id), """
+            (async()=>{for(let i=0;i<300;i++){
+                if(document.querySelector('[name="default_reviewer_id"]')&&document.querySelector('[name="allow_manager_self_review"]')){
+                    console.log('test successful');return;
+                }await new Promise(r=>setTimeout(r,100));}throw Error('Manager review policy missing');})().catch(console.error);
+        """, login='cb_manager_a', timeout=120)

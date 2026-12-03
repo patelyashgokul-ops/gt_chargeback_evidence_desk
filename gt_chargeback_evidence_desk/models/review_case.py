@@ -9,12 +9,13 @@ from .case import Case as FoundationCase
 from .collection import RESPONSES, SOURCE_FIELDS
 from .review import ACTIVE, digest, eligible, manager
 
-OWNED = {'current_review_id', 'current_approval_id', 'review_ids', 'approval_ids', 'exception_ids'}
+OWNED = {'current_review_id', 'current_approval_id', 'review_ids', 'approval_ids', 'exception_ids', 'known_source_discrepancy'}
 
 
 class ReviewCase(models.Model):
     _inherit = 'gt.chargeback.case'
 
+    known_source_discrepancy = fields.Boolean(readonly=True, copy=False)
     reviewer_id = fields.Many2one('res.users', string='Assigned reviewer', copy=False)
     current_review_id = fields.Many2one('gt.chargeback.review', readonly=True, copy=False, ondelete='restrict')
     current_approval_id = fields.Many2one('gt.chargeback.approval', readonly=True, copy=False, ondelete='restrict')
@@ -126,6 +127,9 @@ class ReviewCase(models.Model):
                 value = str(value) if value else False
             result[field] = value
         result.update(case_id=self.id, name=self.name,
+            provider_account={'id': self.provider_id.id, 'type': self.provider_id.provider_type, 'merchant_reference': self.provider_id.merchant_reference},
+            reason={'id': self.reason_id.id, 'code': self.reason_id.code, 'name': self.reason_id.name},
+            currency={'id': self.currency_id.id, 'name': self.currency_id.name, 'rounding': self.currency_id.rounding},
             disputed_amount=self._amount_string(self.disputed_amount, self.currency_id),
             original_amount=self._amount_string(self.original_amount, self.original_currency_id or self.currency_id),
             sources={field: sorted(self[field].ids) for field in SOURCE_FIELDS.values()},
@@ -172,7 +176,7 @@ class ReviewCase(models.Model):
             fingerprint = digest(self._review_material())
             for requirement in self.checklist_ids.filtered(lambda l: l.current and l.mandatory and l.status != 'collected'):
                 exception = self.exception_ids.filtered(lambda e: e.requirement_id == requirement
-                    and e.decision in ('pending', 'approved') and e.checklist_revision == self.checklist_revision
+                    and e.decision in ('pending', 'approved') and not e.superseded and e.checklist_revision == self.checklist_revision
                     and e.evidence_fingerprint == fingerprint and (e.explanation or '').strip())
                 if not exception:
                     raise ValidationError(_('Missing mandatory evidence requires an explicit current exception: %s', requirement.name))
@@ -238,11 +242,20 @@ class ReviewCase(models.Model):
                 self.env['gt.chargeback.review.line']._insert_history({'review_id': review.id,
                     'evidence_id': evidence.id, 'revision': evidence.revision, 'category': evidence.category,
                     'title': evidence.title, 'checksum': evidence.checksum, 'decision': 'pending'})
-            for exception in self.exception_ids.filtered(lambda e: e.decision in ('pending', 'approved')):
+            for old_exception in self.exception_ids.filtered(lambda e: e.decision in ('pending', 'approved') and
+                    (e.evidence_fingerprint != fingerprint or e.checklist_revision != self.checklist_revision)):
+                old_exception._update_history({'superseded': True})
+            seen_requirements = set()
+            for exception in self.exception_ids.filtered(lambda e: e.decision in ('pending', 'approved') and not e.superseded).sorted('id', reverse=True):
+                if exception.requirement_id.id in seen_requirements:
+                    continue
                 if exception.evidence_fingerprint == fingerprint and exception.checklist_revision == self.checklist_revision:
                     # Decisions from previous reviews remain historical. Copy an
                     # approved exception as pending for the new review/version.
+                    seen_requirements.add(exception.requirement_id.id)
                     if exception.review_id:
+                        if exception.decision == 'pending':
+                            exception._update_history({'decision': 'superseded'})
                         self.env['gt.chargeback.exception']._insert_history({'case_id': self.id, 'review_id': review.id,
                             'requirement_id': exception.requirement_id.id, 'exception_type': exception.exception_type,
                             'requested_by': exception.requested_by.id, 'requested_at': fields.Datetime.now(),
@@ -253,6 +266,8 @@ class ReviewCase(models.Model):
                         exception._update_history({'review_id': review.id})
                 elif not exception.review_id:
                     exception._update_history({'decision': 'superseded'})
+            if self.current_review_id:
+                self.current_review_id._update_history({'superseded': True})
             self._workflow_write({'state': 'ready_for_review', 'current_review_id': review.id, 'reviewer_id': assigned.id})
             self._close_correction_activities()
             self._review_activity(review, assigned)
@@ -284,6 +299,7 @@ class ReviewCase(models.Model):
             raise ValidationError(_('Confirm invalidation of the current approval and provide a reopening reason.'))
         approval._update_history({'status': 'invalidated', 'invalidation_reason': reason,
             'invalidated_by': self.env.uid, 'invalidated_at': fields.Datetime.now()})
+        self.current_review_id._update_history({'superseded': True})
         # Historical review outcome remains approved; lifecycle validity is
         # carried independently by the approval snapshot invalidation metadata.
         self._workflow_write({'state': 'collecting', 'current_approval_id': False})
@@ -352,6 +368,23 @@ class ReviewCase(models.Model):
         self.check_access('read')
         return {'type': 'ir.actions.act_window', 'res_model': 'gt.chargeback.exception', 'view_mode': 'list,form', 'domain': [('case_id', '=', self.id)]}
 
+    def action_check_approval(self):
+        from .review import reviewer
+        self.ensure_one()
+        if not reviewer(self.env):
+            raise AccessError(_('A reviewer must check source discrepancies.'))
+        self._review_lock()
+        if not self.current_approval_id or self.state != 'approved':
+            raise ValidationError(_('A current approved case is required.'))
+        result = self.current_approval_id.check_usability()
+        mismatch = any(r.startswith('source_discrepancy:') for r in result['reasons'])
+        if mismatch and not self.known_source_discrepancy:
+            self._workflow_write({'known_source_discrepancy': True})
+            self._event('source_discrepancy', reason='Material source comparison changed; reopen and renew review.')
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'title': _('Internal approval readiness'), 'message': _('Approval is currently usable.') if result['usable'] else ', '.join(result['reasons']),
+            'type': 'success' if result['usable'] else 'warning', 'sticky': True}}
+
     def approval_usability(self):
         self.ensure_one()
         self.check_access('read')
@@ -412,6 +445,12 @@ class ReviewActivity(models.Model):
 
     chargeback_review_id = fields.Many2one('gt.chargeback.review', ondelete='restrict', index=True)
 
+    @api.constrains('chargeback_review_id', 'res_model', 'res_id')
+    def _validate_review_activity_case(self):
+        for activity in self.filtered('chargeback_review_id'):
+            if activity.res_model != 'gt.chargeback.case' or activity.res_id != activity.chargeback_review_id.case_id.id:
+                raise ValidationError(_('A review activity must belong to its review case.'))
+
 
 class ChecklistReview(models.Model):
     _inherit = 'gt.chargeback.checklist'
@@ -424,7 +463,7 @@ class ChecklistReview(models.Model):
                  'case_id.current_review_id.exception_ids.decision', 'status')
     def _compute_review_status(self):
         for requirement in self:
-            review = requirement.case_id.current_review_id
+            review = requirement.case_id.current_review_id.filtered(lambda r: not r.superseded)
             exceptions = review.exception_ids.filtered(lambda e: e.requirement_id == requirement
                 and e.checklist_revision == requirement.revision and e.evidence_fingerprint == review.evidence_fingerprint)
             if exceptions.filtered(lambda e: e.decision == 'approved'):
