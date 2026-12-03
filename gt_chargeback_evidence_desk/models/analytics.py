@@ -1,10 +1,10 @@
 """Manager-only operational exports and QWeb report, shared dashboard scope."""
-import base64
 import csv
 import io
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools import BinaryBytes
 
 MODULE = 'gt_chargeback_evidence_desk.'
 
@@ -84,7 +84,7 @@ class ReportWizard(models.TransientModel):
             for c in cases:
                 writer.writerow([safe_text(c.name), safe_text(c.provider_id.name), c.received_at, c.state, safe_text(c.reason_id.name), c.currency_id.name,
                                  c.disputed_amount, c.response_deadline or '', c.deadline_verified, c.final_outcome or ''])
-        self.write({'export_file': base64.b64encode(output.getvalue().encode('utf-8-sig')), 'export_filename': 'Chargeback-%s.csv' % self.export_kind})
+        self.write({'export_file': BinaryBytes(output.getvalue().encode('utf-8-sig')), 'export_filename': 'Chargeback-%s.csv' % self.export_kind})
         return {'type': 'ir.actions.act_url', 'url': '/web/content?model=gt.chargeback.analytics.wizard&id=%s&field=export_file&filename_field=export_filename&download=true' % self.id, 'target': 'download'}
 
 
@@ -107,3 +107,12 @@ class ManagementReport(models.AbstractModel):
                 'filter_label': 'Company: %s | Provider: %s | Responsible: %s | Reason: %s' % (
                     wizard.company_id.display_name or 'Enabled companies', wizard.provider_id.display_name or 'All',
                     wizard.user_id.display_name or 'All', wizard.reason_id.display_name or 'All')}
+
+
+class ManagementReportLayout(models.Model):
+    _inherit = 'ir.actions.report'
+
+    def _get_layout(self):
+        if len(self) == 1 and self.report_name == 'gt_chargeback_evidence_desk.management_summary':
+            return self.env.ref(MODULE + 'response_minimal_layout')
+        return super()._get_layout()

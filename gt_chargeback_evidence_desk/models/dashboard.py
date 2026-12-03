@@ -96,14 +96,15 @@ class Dashboard(models.AbstractModel):
         scope, cohort = self._scope(filters)
         now = fields.Datetime.now()
         cases = self._cases(cohort)
-        current = self._cases(scope).filtered(lambda c: c.state in OPEN)
+        all_cases = self._cases(scope)
+        current = all_cases.filtered(lambda c: c.state in OPEN)
         pending = current.filtered(lambda c: c.state != 'submitted')
         buckets = {k: pending.filtered(lambda c: self._attention(c, now) == k)
                    for k in ('overdue', '24h', '72h', '7d', 'unknown', 'later')}
         ready = cases.filtered(lambda c: c._dashboard_package_ready())
         groups = {
             'total': ('Total Disputes', cases), 'open': ('Open Disputes', cases.filtered(lambda c: c.state in OPEN)),
-            'due_soon': ('Due Soon â€” within company threshold', pending.filtered(lambda c: c.deadline_verified and c.response_deadline and
+            'due_soon': ('Due Soon - within company threshold', pending.filtered(lambda c: c.deadline_verified and c.response_deadline and
                 now <= c.response_deadline <= now + timedelta(hours=c._policy().due_soon_hours or 48))),
             'overdue': ('Overdue', buckets['overdue']), 'unknown': ('Unknown / Unverified Deadlines', buckets['unknown']),
             'missing': ('Missing Mandatory Evidence', current.filtered(lambda c: bool(self._missing(c)))),
@@ -116,7 +117,7 @@ class Dashboard(models.AbstractModel):
             'review': ('Awaiting Review', cases.filtered(lambda c: c.review_status in ('pending', 'in_review'))),
             'changes': ('Changes Requested', cases.filtered(lambda c: c.review_status == 'changes_requested')),
             'approved': ('Approved Cases', cases.filtered(lambda c: c.state in ('approved', 'pack_ready'))),
-            'ready': ('Ready for Submission â€” full check on submission', ready),
+            'ready': ('Ready for Submission - full check on submission', ready),
             'no_package': ('Approved Without Current Package', cases.filtered(lambda c: c.state == 'approved' and not c.current_package_id)),
             'invalidated': ('Package Regeneration Required', cases.filtered(lambda c: bool(c.pack_ids) and not c.current_package_id and c.state in ('collecting', 'ready_for_review', 'approved'))),
             'submitted': ('Submitted / Awaiting Outcome', cases.filtered(lambda c: c.state == 'submitted')),
@@ -146,11 +147,11 @@ class Dashboard(models.AbstractModel):
             trend[month]['opened'] += 1
             if c.closed_at:
                 trend[fields.Datetime.context_timestamp(self, c.closed_at).strftime('%Y-%m')]['closed'] += 1
-        reviews = self.env['gt.chargeback.review'].search([('case_id', 'in', current.ids), ('superseded', '=', False)])
+        reviews = self.env['gt.chargeback.review'].search([('case_id', 'in', all_cases.ids), ('superseded', '=', False)])
         workload = []
         for user in reviews.reviewer_id:
             assigned = reviews.filtered(lambda r: r.reviewer_id == user)
-            active = assigned.filtered(lambda r: r.status in ('pending', 'in_review'))
+            active = assigned.filtered(lambda r: r.status in ('pending', 'in_review') and r.case_id.state in OPEN)
             completed = assigned.filtered(lambda r: r.status == 'approved' and r.completed_at and r.completed_at >= r.requested_at)
             workload.append({'reviewer': user.display_name, 'pending': len(active.filtered(lambda r: r.status == 'pending')),
                 'in_progress': len(active.filtered(lambda r: r.status == 'in_review')),
@@ -165,6 +166,9 @@ class Dashboard(models.AbstractModel):
             key=lambda c: (['overdue', '24h', '72h', '7d', 'unknown'].index(self._attention(c, now)), c.response_deadline or datetime.max, c.id))[:50]
         decided = cases.filtered(lambda c: c.state == 'closed' and c.final_outcome in ('won', 'lost', 'accepted', 'partially_won'))
         return {'refreshed_at': fields.Datetime.to_string(now), 'filters': filters or {}, 'cards': cards, 'financial': financial,
+            'company_financial': self._company_financial(cases),
+            'packages': [{'id': c.id, 'case': c.name, 'package': c.current_package_id.name,
+                          'last_verified': fields.Datetime.to_string(c.current_package_id.last_integrity_at)} for c in ready[:50]],
             'full_win_rate': 100 * len(decided.filtered(lambda c: c.final_outcome == 'won')) / len(decided) if decided else None,
             'full_win_definition': 'Closed Won / closed (Won + Lost + Accepted + Partially Won). Withdrawn excluded. Historical outcomes do not predict success.',
             'charts': {'outcomes': distribution('final_outcome'), 'providers': distribution('provider_id'), 'reasons': distribution('reason_id'),
@@ -178,15 +182,16 @@ class Dashboard(models.AbstractModel):
                 'responsible': c.user_id.display_name, 'state': c.state} for c in attention],
             'activity': [{'case_id': e.case_id.id, 'case': e.case_id.name, 'label': labels[e.event_type],
                           'at': fields.Datetime.to_string(e.event_datetime), 'actor': e.acting_user_id.display_name} for e in events],
-            'options': self._options(), 'manager': self.env.user.has_group(MODULE + 'group_manager')}
+            'options': self._options(filters or {}), 'manager': self.env.user.has_group(MODULE + 'group_manager')}
 
-    def _options(self):
+    def _options(self, filters):
         def pairs(records):
             return [{'id': r.id, 'name': r.display_name} for r in records]
+        domain = [('company_id', '=', filters['company_id'])] if filters.get('company_id') else []
         return {'companies': pairs(self.env.companies),
-                'providers': pairs(self.env['gt.chargeback.provider'].search([], limit=500)),
-                'reasons': pairs(self.env['gt.chargeback.reason'].search([], limit=500)),
-                'users': pairs(self.env['gt.chargeback.case'].search([], limit=LIMIT).user_id)}
+                'providers': pairs(self.env['gt.chargeback.provider'].search(domain, limit=500)),
+                'reasons': pairs(self.env['gt.chargeback.reason'].search(domain, limit=500)),
+                'users': pairs(self.env['gt.chargeback.case'].search(domain, limit=LIMIT).user_id)}
 
     def _financial(self, cases):
         result = []
@@ -213,6 +218,19 @@ class Dashboard(models.AbstractModel):
                            'recovery_cases': len(eligible), 'recovery_partial': len(eligible) != len(records)})
         return result
 
+    def _company_financial(self, cases):
+        """Verified provider company equivalents, separated by company currency."""
+        result = []
+        for currency in cases.company_currency_id:
+            records = cases.filtered(lambda c: c.company_currency_id == currency)
+            values = []
+            for key, known in [('principal_debited', 'principal_debit_known'), ('principal_returned', 'principal_return_known'), ('net_fees', 'fees_known')]:
+                contributors = records.filtered(known)
+                values.append({'key': key, 'amount': sum(c._verified_financial_components(True)[key] for c in contributors) if contributors else None,
+                               'partial': len(contributors) != len(records), 'count': len(contributors)})
+            result.append({'currency': currency.name, 'values': values})
+        return result
+
 
 class DashboardCase(models.Model):
     _inherit = 'gt.chargeback.case'
@@ -226,3 +244,14 @@ class DashboardCase(models.Model):
         return bool(self.state in ('approved', 'pack_ready') and approval.status == 'current'
                     and not self.known_source_discrepancy and package.current and package.status == 'generated'
                     and package.approval_id == approval and approval.payload.get('external_business', {}).get('name'))
+
+
+class PackageVerification(models.Model):
+    _inherit = 'gt.chargeback.pack'
+
+    last_integrity_at = fields.Datetime(readonly=True, copy=False)
+
+    def _verify_package_integrity(self):
+        result = super()._verify_package_integrity()
+        self.sudo()._update_history({'last_integrity_at': fields.Datetime.now()})
+        return result

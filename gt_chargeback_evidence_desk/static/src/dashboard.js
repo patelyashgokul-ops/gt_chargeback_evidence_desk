@@ -61,6 +61,7 @@ export class ChargebackDashboard extends Component {
         this.refresh();
     }
     local(value) { return value ? formatDateTime(deserializeDateTime(value)) : "Unknown"; }
+    reset() { this.state.filters = {}; this.state.preset = "all"; return this.refresh(); }
     number(value) { return value === null || value === undefined ? "Unavailable" : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
     open(action) { return this.action.doAction(action); }
     openCase(id) { return this.open({ type: "ir.actions.act_window", res_model: "gt.chargeback.case", res_id: id, views: [[false, "form"]] }); }

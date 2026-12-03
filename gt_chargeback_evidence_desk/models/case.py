@@ -51,7 +51,7 @@ class Case(models.Model):
     source_timezone = fields.Char(default='UTC')
     deadline_revision_reason = fields.Text(string='Reason for deadline revision')
     remaining_hours = fields.Float(compute='_compute_deadline', string='Remaining hours')
-    deadline_status = fields.Selection([('unknown', 'Unknown deadline'), ('upcoming', 'Upcoming'),
+    deadline_status = fields.Selection([('unknown', 'Unknown deadline'), ('unverified', 'Unverified deadline'), ('upcoming', 'Upcoming'),
         ('due_soon', 'Due soon'), ('overdue', 'Overdue'), ('completed', 'Response completed')],
         compute='_compute_deadline', search='_search_deadline_status')
     overdue = fields.Boolean(compute='_compute_deadline', search='_search_overdue')
@@ -95,11 +95,13 @@ class Case(models.Model):
         if not self.response_deadline:
             return 'unknown', 0.0
         hours = (self.response_deadline - now).total_seconds() / 3600
+        if not self.deadline_verified:
+            return 'unverified', hours
         policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_id.id)], limit=1)
         warning = policy.due_soon_hours or 48
         return ('overdue' if hours < 0 else 'due_soon' if hours <= warning else 'upcoming'), hours
 
-    @api.depends('response_deadline', 'state', 'company_id')
+    @api.depends('response_deadline', 'deadline_verified', 'state', 'company_id')
     def _compute_deadline(self):
         now = fields.Datetime.now()
         for rec in self:
@@ -113,14 +115,16 @@ class Case(models.Model):
         now = fields.Datetime.now()
         pending = Domain('state', 'not in', ['submitted', 'closed', 'cancelled'])
         known = Domain('response_deadline', '!=', False)
+        verified = Domain('deadline_verified', '=', True)
         domains = {'unknown': pending & ~known,
+                   'unverified': pending & known & ~verified,
                    'completed': ~pending,
-                   'overdue': pending & known & Domain('response_deadline', '<', now)}
+                   'overdue': pending & known & verified & Domain('response_deadline', '<', now)}
         soon, upcoming = [], []
         for company in self.env.companies:
             policy = self.env['gt.chargeback.policy'].search([('company_id', '=', company.id)], limit=1)
             threshold = now + timedelta(hours=policy.due_soon_hours or 48)
-            scope = pending & Domain('company_id', '=', company.id)
+            scope = pending & verified & Domain('company_id', '=', company.id)
             soon.append(scope & Domain('response_deadline', '>=', now) & Domain('response_deadline', '<=', threshold))
             upcoming.append(scope & Domain('response_deadline', '>', threshold))
         domains['due_soon'] = Domain.OR(soon)

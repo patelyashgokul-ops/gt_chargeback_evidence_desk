@@ -87,11 +87,10 @@ class Case(models.Model):
     def _compute_financial(self):
         for c in self:
             events = c.financial_event_ids.filtered(lambda e: e.status == 'verified' and e.conversion_status != 'unavailable')
-            sums = {key: sum(events.filtered(lambda e: e.event_type == key).mapped('dispute_amount')) for key in (
-                'principal_debit', 'principal_return', 'fee_charge', 'fee_refund', 'principal_increase', 'principal_decrease', 'fee_increase', 'fee_decrease')}
-            c.principal_debited = c.currency_id.round(sums['principal_debit'] + sums['principal_increase'])
-            c.principal_returned = c.currency_id.round(sums['principal_return'] + sums['principal_decrease'])
-            c.net_fees = c.currency_id.round(sums['fee_charge'] - sums['fee_refund'] + sums['fee_increase'] - sums['fee_decrease'])
+            totals = c._verified_financial_components()
+            c.principal_debited = totals['principal_debited']
+            c.principal_returned = totals['principal_returned']
+            c.net_fees = totals['net_fees']
             c.net_principal_impact = c.currency_id.round(c.principal_debited - c.principal_returned)
             c.net_cash_impact = c.currency_id.round(c.net_principal_impact + c.net_fees)
             c.principal_debit_known = c.principal_complete or bool(events.filtered(lambda e: e.event_type in ('principal_debit', 'principal_increase')))
@@ -105,6 +104,20 @@ class Case(models.Model):
                 '' if c.settlement_verified else 'Operational recorded cash impact only. Settlement incomplete; missing amounts remain unknown. No final realized loss is available.')
             c.settlement_status = 'verified' if c.settlement_verified else 'partially_verified' if events else 'pending' if c.financial_event_ids or c.outcome_ids else 'unknown'
 
+    def _verified_financial_components(self, company_currency=False):
+        """One authoritative movement formula for both verified currency bases."""
+        self.ensure_one()
+        events = self.financial_event_ids.filtered(lambda e: e.status == 'verified' and e.conversion_status != 'unavailable')
+        amount = 'company_amount' if company_currency else 'dispute_amount'
+        currency = self.company_currency_id if company_currency else self.currency_id
+        sums = {key: sum(events.filtered(lambda e: e.event_type == key).mapped(amount)) for key in (
+            'principal_debit', 'principal_return', 'fee_charge', 'fee_refund', 'principal_increase', 'principal_decrease', 'fee_increase', 'fee_decrease')}
+        debit = currency.round(sums['principal_debit'] + sums['principal_increase'])
+        returned = currency.round(sums['principal_return'] + sums['principal_decrease'])
+        fees = currency.round(sums['fee_charge'] - sums['fee_refund'] + sums['fee_increase'] - sums['fee_decrease'])
+        return {'principal_debited': debit, 'principal_returned': returned, 'net_fees': fees,
+                'net_cash_impact': currency.round(debit - returned + fees)}
+
     def _sync_financial_followup(self):
         self.ensure_one()
         kind = self.env.ref('gt_chargeback_evidence_desk.activity_financial')
@@ -112,8 +125,9 @@ class Case(models.Model):
         if self.settlement_verified:
             activities.action_feedback(feedback=_('Operational settlement verified.'))
         elif self.state == 'closed' and not activities:
-            user = self._policy().settlement_user_id or self.user_id
-            self.activity_schedule(activity_type_id=kind.id, user_id=user.id, summary='Verify provider principal and fee settlement')
+            user = self._reminder_recipient(self._policy(), 'financial')
+            if user:
+                self.activity_schedule(activity_type_id=kind.id, user_id=user.id, summary='Verify provider principal and fee settlement')
 
     def _reset_settlement(self, reason):
         self.ensure_one()

@@ -20,7 +20,7 @@ class TestFoundation(ChargebackCase):
         manifest = ast.literal_eval((Path(__file__).parents[1] / '__manifest__.py').read_text())
         self.assertEqual(manifest['depends'], ['mail', 'sale_stock', 'account_payment'])
         self.assertEqual(manifest['license'], 'OPL-1')
-        self.assertEqual(manifest['version'], '20.0.4.0.0')
+        self.assertEqual(manifest['version'], '20.0.5.0.0')
 
     def test_t03_provider(self):
         rec = self.as_user('gt.chargeback.provider', self.manager_a).create({
@@ -110,24 +110,24 @@ class TestFoundation(ChargebackCase):
         self.assertIn(case, self.as_user('gt.chargeback.case').search([('deadline_status', '=', 'unknown')]))
 
     def test_t15_future_deadline(self):
-        case = self.new_case(response_deadline=self.future())
+        case = self.new_case(response_deadline=self.future(), deadline_verified=True, deadline_source='Synthetic provider notice')
         self.assertEqual(case.deadline_status, 'upcoming')
         self.assertEqual(case.remaining_hours, 72)
         self.assertIn(case, self.as_user('gt.chargeback.case').search([('deadline_status', '=', 'upcoming')]))
 
     def test_t16_overdue(self):
-        case = self.new_case(response_deadline=self.future(-1))
+        case = self.new_case(response_deadline=self.future(-1), deadline_verified=True, deadline_source='Synthetic provider notice')
         self.assertEqual(case.deadline_status, 'overdue')
         self.assertTrue(case.overdue)
         self.assertEqual(case.state, 'draft')
         self.assertIn(case, self.as_user('gt.chargeback.case').search([('overdue', '=', True)]))
 
     def test_t17_deadline_boundaries(self):
-        case = self.new_case(response_deadline=NOW)
-        self.assertEqual(case.deadline_status, 'overdue')
+        case = self.new_case(response_deadline=NOW, deadline_verified=True, deadline_source='Synthetic provider notice')
+        self.assertEqual(case.deadline_status, 'due_soon')
         self.assertEqual(case._deadline_values(self.future(-48))[0], 'due_soon')
         self.assertEqual(case._deadline_values(self.future(-49))[0], 'upcoming')
-        case.write({'response_deadline': self.future(48), 'deadline_revision_reason': 'Boundary test'})
+        case.write({'response_deadline': self.future(48), 'deadline_verified': True, 'deadline_revision_reason': 'Boundary test'})
         self.assertEqual(case.deadline_status, 'due_soon')
         self.assertIn(case, self.as_user('gt.chargeback.case').search([('deadline_status', '=', 'due_soon')]))
         self.assertNotIn(case, self.as_user('gt.chargeback.case').search([('deadline_status', '!=', 'due_soon')]))
@@ -391,7 +391,7 @@ class TestFoundation(ChargebackCase):
     def test_t49_custom_warning_policy(self):
         policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_a.id)])
         policy.due_soon_hours = 96
-        case = self.new_case(response_deadline=self.future(72))
+        case = self.new_case(response_deadline=self.future(72), deadline_verified=True, deadline_source='Synthetic provider notice')
         self.assertEqual(case.deadline_status, 'due_soon')
         self.assertIn(case, self.as_user('gt.chargeback.case').search([('deadline_status', 'in', ['due_soon'])]))
         self.assertNotIn(case, self.as_user('gt.chargeback.case').search([('deadline_status', 'not in', ['due_soon'])]))

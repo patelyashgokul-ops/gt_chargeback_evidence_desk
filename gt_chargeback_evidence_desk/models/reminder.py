@@ -103,10 +103,15 @@ class Case(models.Model):
                        'event': max(changes.ids, default=0)})
 
     def _retire_reminders(self, records, status):
+        self.check_access('read')
         for record in records.filtered(lambda r: r.status in ('active', 'unassigned')):
+            if record.case_id not in self:
+                raise AccessError(_('Reminder must belong to the authorized case.'))
             if record.activity_id:
-                record.activity_id.action_feedback(feedback=_('Chargeback follow-up superseded or resolved.'))
-            record._update_history({'status': status})
+                record.activity_id.sudo().action_feedback(feedback=_('Chargeback follow-up superseded or resolved.'))
+            # Controlled elevation updates only these already-authorized ledger
+            # rows when an agent revises a deadline or completes preparation.
+            record.sudo()._update_history({'status': status})
 
     def _retire_response_reminders(self):
         for c in self:
@@ -125,7 +130,7 @@ class Case(models.Model):
         self.ensure_one()
         manager = kind == 'exception' or (urgent and policy.escalation_enabled and policy.escalation_user_id)
         preferred = (policy.escalation_user_id if manager else
-                     policy.settlement_user_id if kind == 'financial' else
+                     (policy.settlement_user_id or self.user_id) if kind == 'financial' else
                      self.reviewer_id if self.state == 'ready_for_review' else self.user_id)
         for user in (preferred, policy.escalation_user_id, policy.default_user_id):
             if not user or not authorized_assignee(self.env, user, self.company_id):
@@ -150,10 +155,14 @@ class Case(models.Model):
         self._retire_reminders(self.reminder_ids.filtered(lambda r: r.kind == kind), 'superseded')
         activity = self.env['mail.activity']
         if user:
-            activity = self.activity_schedule(activity_type_id=self.env.ref(MODULE + activity_xmlid).id,
-                user_id=user.id, summary=summary,
-                date_deadline=fields.Date.context_today(self),
-                note=Markup('<p>%s</p><p>%s</p>') % (self.name, _('Actual provider deadline (UTC): %s. Activity date is internal follow-up only.', self.response_deadline or 'Unknown')))
+            kind_id = self.env.ref(MODULE + activity_xmlid).id
+            # Reuse the Phase 4 settlement follow-up rather than duplicating it.
+            activity = self.activity_ids.filtered(lambda a: a.activity_type_id.id == kind_id and a.user_id == user)[:1] if kind == 'financial' else activity
+            if not activity:
+                activity = self.activity_schedule(activity_type_id=kind_id,
+                    user_id=user.id, summary=summary,
+                    date_deadline=fields.Date.context_today(self),
+                    note=Markup('<p>%s</p><p>%s</p>') % (self.name, _('Actual provider deadline (UTC): %s. Activity date is internal follow-up only.', self.response_deadline or 'Unknown')))
         values = {'user_id': user.id or False, 'activity_id': activity.id or False,
                   'recorded_at': now, 'status': 'active' if user else 'unassigned'}
         if previous:
