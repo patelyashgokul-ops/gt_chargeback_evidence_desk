@@ -2,3 +2,8 @@ from . import configuration
 from . import case
 from . import timeline
 from . import mail_security
+from . import collection
+from . import evidence
+from . import checklist
+from . import evidence_security
+from . import wizards

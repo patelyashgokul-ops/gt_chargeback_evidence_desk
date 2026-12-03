@@ -138,6 +138,14 @@ class Policy(models.Model):
     company_id = fields.Many2one('res.company', required=True, default=lambda s: s.env.company, index=True)
     default_user_id = fields.Many2one('res.users', string='Default responsible user')
     due_soon_hours = fields.Integer(default=48, required=True)
+    upload_limit_mb = fields.Integer(default=10, required=True)
+    case_storage_limit_mb = fields.Integer(default=50, required=True)
+
+    @api.constrains('upload_limit_mb', 'case_storage_limit_mb')
+    def _validate_storage_limits(self):
+        for rec in self:
+            if not 1 <= rec.upload_limit_mb <= 25 or not rec.upload_limit_mb <= rec.case_storage_limit_mb <= 250:
+                raise ValidationError(_('File limit must be 1–25 MB; case limit must be at least the file limit and at most 250 MB.'))
     preparation_instructions = fields.Text(default='Collect genuine source records. Check provider instructions and obtain internal review before external submission.')
     _company_unique = models.Constraint('UNIQUE(company_id)', 'Only one chargeback policy is allowed per company.')
 

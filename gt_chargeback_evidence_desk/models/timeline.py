@@ -5,7 +5,16 @@ from odoo.exceptions import AccessError
 EVENTS = [('created', 'Case created'), ('collection', 'Collection started'),
           ('assignment', 'Responsible user changed'), ('deadline_entered', 'Deadline entered'),
           ('deadline_revised', 'Deadline revised'), ('decision', 'Response decision changed'),
-          ('cancelled', 'Case cancelled')]
+          ('cancelled', 'Case cancelled'),
+          ('order_linked', 'Sales order linked'), ('payment_linked', 'Payment linked'),
+          ('invoice_linked', 'Invoice linked'), ('credit_linked', 'Credit note linked'),
+          ('delivery_linked', 'Delivery linked'), ('return_linked', 'Return transfer linked'),
+          ('evidence_collected', 'Evidence collected'), ('evidence_uploaded', 'Evidence uploaded'),
+          ('evidence_superseded', 'Evidence superseded'), ('evidence_revised', 'Evidence revision created'),
+          ('evidence_metadata', 'Evidence metadata updated'),
+          ('checklist_initialized', 'Checklist initialized'), ('checklist_revised', 'Checklist revised'),
+          ('evidence_mapped', 'Evidence mapping changed'), ('exception_proposed', 'Applicability exception proposed'),
+          ('response_updated', 'Merchant response updated'), ('item_updated', 'Disputed items updated')]
 
 
 class Timeline(models.Model):

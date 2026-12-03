@@ -1,12 +1,12 @@
 {
     'name': 'Chargeback Evidence Desk',
-    'summary': 'Organize dispute intake, provider deadlines and internal case history',
+    'summary': 'Collect protected business evidence and prepare dispute checklists',
     'author': 'Golok Technology',
     'support': 'patelyash.gokul@gmail.com',
     'category': 'Accounting',
-    'version': '20.0.1.0.0',
+    'version': '20.0.2.0.0',
     'license': 'OPL-1',
-    'depends': ['mail'],
+    'depends': ['mail', 'sale_stock', 'account_payment'],
     'data': [
         'security/groups.xml',
         'security/ir.access.csv',
@@ -14,6 +14,7 @@
         'data/configuration.xml',
         'views/configuration_views.xml',
         'views/case_views.xml',
+        'views/evidence_views.xml',
         'views/menus.xml',
     ],
     'post_init_hook': 'post_init_hook',
