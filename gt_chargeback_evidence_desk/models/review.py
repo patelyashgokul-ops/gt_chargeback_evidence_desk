@@ -57,7 +57,9 @@ class History(models.AbstractModel):
         return super(History, clean).create(vals)
 
     def _update_history(self, vals):
-        return super(History, self).write(vals)
+        result = super(History, self).write(vals)
+        self.flush_recordset(list(vals))
+        return result
 
 
 class Review(models.Model):

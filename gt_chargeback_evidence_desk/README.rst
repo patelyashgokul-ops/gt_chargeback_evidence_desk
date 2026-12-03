@@ -174,3 +174,28 @@ races, HTTP download attempts and browser smoke evidence live under
 actual results and remaining environment requirements. Tests use
 ``chargeback_phase2``, ``chargeback_security``, ``chargeback_http`` and
 ``chargeback_ui`` tags; never run development fixtures against genuine data.
+
+Phase 3 — internal review and approval
+--------------------------------------
+
+Agents request review from collecting cases after collecting mandatory evidence
+or proposing explicit documented exceptions. Managers configure the company
+default reviewer; independent review is required. Use the Review queue or case
+Evidence Review tab to start review and decide exact evidence revisions. Internal
+acceptance never establishes external authenticity or provider acceptance.
+
+Review Actions / Exceptions opens documented actions for exception requests,
+manager exception decisions, recommendations, reassignment, corrections,
+withdrawal and approval. Corrections return the case to collecting while keeping
+all earlier decisions and evidence. Every resubmission creates a new version.
+
+Approval creates a deterministic immutable JSON snapshot and protected evidence
+manifest. Approved material cannot be changed directly. A manager must reopen
+with confirmation and a justification; the old approval is invalidated and its
+payload remains unchanged. Check Approval Readiness detects known material
+source differences and verifies integrity before future Phase 4 pack use.
+Unknown/unverified/overdue deadlines require manager risk acknowledgement.
+
+No external submission, final PDF/ZIP, outcomes, reminders or provider API
+operations are implemented. Development evidence and the snapshot format are
+under .test/048_chargeback_evidence_desk/phase_03/.
