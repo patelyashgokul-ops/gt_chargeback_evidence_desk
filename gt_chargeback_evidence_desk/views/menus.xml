@@ -3,6 +3,7 @@
 <menuitem id="menu_my_cases" name="My Chargebacks" parent="menu_root" action="action_my_cases" sequence="20"/>
 <menuitem id="menu_due_soon" name="Due Soon" parent="menu_root" action="action_due_soon" sequence="30"/>
 <menuitem id="menu_overdue" name="Overdue" parent="menu_root" action="action_overdue" sequence="40"/>
+<menuitem id="menu_evidence" name="Evidence Documents" parent="menu_root" action="action_evidence" sequence="50"/>
 <menuitem id="menu_config" name="Configuration" parent="menu_root" sequence="90" groups="group_manager"/>
 <menuitem id="menu_provider" name="Provider Accounts" parent="menu_config" action="action_provider" groups="group_manager"/>
 <menuitem id="menu_reason" name="Dispute Reasons" parent="menu_config" action="action_reason" groups="group_manager"/>

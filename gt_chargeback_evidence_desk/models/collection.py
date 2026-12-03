@@ -130,7 +130,7 @@ class CollectionCase(models.Model):
             for model, field in SOURCE_FIELDS.items():
                 for source in case[field].filtered(lambda s: s.id not in before.get((case.id, field), [])):
                     event = {'sale.order': 'order_linked', 'payment.transaction': 'payment_linked',
-                             'account.payment': 'payment_linked', 'account.move': 'credit_linked' if source.move_type == 'out_refund' else 'invoice_linked',
+                             'account.payment': 'payment_linked', 'account.move': 'credit_linked' if model == 'account.move' and source.move_type == 'out_refund' else 'invoice_linked',
                              'stock.picking': 'return_linked' if model == 'stock.picking' and source.return_id else 'delivery_linked'}[model]
                     case._event(event, new='%s,%s' % (model, source.id))
 
@@ -208,7 +208,7 @@ class CollectionCase(models.Model):
     def action_refresh_evidence(self):
         self._editable()
         for case in self:
-            for evidence in case.evidence_ids.filtered(lambda e: e.active and e.source_model):
+            for evidence in case.evidence_ids.filtered(lambda e: e.active and e.source_model and e.source_type == 'odoo' and not e.external_reference):
                 evidence.action_refresh()
         return True
 

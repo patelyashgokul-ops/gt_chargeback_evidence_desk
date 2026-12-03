@@ -238,9 +238,6 @@ class Evidence(models.Model):
         if data is not None:
             mimetype = validate_file(data, filename, mimetype, file_limit)
             checksum = hashlib.sha256(data).hexdigest()
-            used = sum(case.evidence_ids.filtered('active').mapped('file_size'))
-            if used + len(data) - (previous.file_size if previous and previous.active else 0) > quota:
-                raise ValidationError(_('The active evidence storage limit for this case would be exceeded.'))
         identity = checksum if data is not None else '%s:%s:%s:%s:%s' % (
             vals.get('category'), vals.get('source_model'), vals.get('source_res_id'), vals.get('external_reference'), vals.get('snapshot'))
         fingerprint = hashlib.sha256(identity.encode()).hexdigest()
@@ -249,6 +246,10 @@ class Evidence(models.Model):
             if not existing.active:
                 raise ValidationError(_('This historical evidence already exists. Collect a genuine revised version.'))
             return existing
+        if data is not None:
+            used = sum(case.evidence_ids.filtered('active').mapped('file_size'))
+            if used + len(data) - (previous.file_size if previous and previous.active else 0) > quota:
+                raise ValidationError(_('The active evidence storage limit for this case would be exceeded.'))
         vals.update(collected_at=fields.Datetime.now(), collected_by=self.env.uid, checksum=checksum,
                     fingerprint=fingerprint, original_filename=filename, mimetype=mimetype,
                     file_size=len(data) if data is not None else 0, verification_status='unverified',
