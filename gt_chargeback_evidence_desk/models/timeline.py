@@ -30,7 +30,7 @@ EVENTS += [(key, label) for key, label in [
     ('source_discrepancy', 'Known source discrepancy identified'), ('source_resolved', 'Source discrepancy resolved')]]
 
 
-EVENTS += [(v, v.replace('_', ' ').title()) for v in ('pack_generated', 'submission_recorded', 'outcome_recorded', 'financial_proposed', 'financial_verified', 'financial_reversed', 'settlement_confirmed', 'settlement_invalidated', 'amendment_authorized')]
+EVENTS += [(v, v.replace('_', ' ').title()) for v in ('pack_generated', 'submission_recorded', 'outcome_recorded', 'financial_proposed', 'financial_verified', 'financial_reversed', 'settlement_confirmed', 'settlement_invalidated', 'amendment_authorized', 'pack_requested', 'pack_integrity_verified', 'pack_invalidated', 'pack_superseded', 'submission_corrected', 'additional_submitted', 'late_acknowledged', 'historical_submission', 'outcome_corrected', 'outcome_confirmed', 'case_closed', 'financial_rejected', 'settlement_corrected')]
 
 class Timeline(models.Model):
     _name = 'gt.chargeback.timeline'

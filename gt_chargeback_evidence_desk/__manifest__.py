@@ -1,6 +1,6 @@
 {
     'name': 'Chargeback Evidence Desk',
-    'summary': 'Collect protected business evidence and prepare dispute checklists',
+    'summary': 'Approved evidence PDF/ZIP, manual submissions and operational recovery',
     'author': 'Golok Technology',
     'support': 'patelyash.gokul@gmail.com',
     'category': 'Accounting',

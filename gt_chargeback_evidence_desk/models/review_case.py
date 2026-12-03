@@ -410,7 +410,7 @@ class ReviewCase(models.Model):
         if not reviewer(self.env):
             raise AccessError(_('A reviewer must check source discrepancies.'))
         self._review_lock()
-        if not self.current_approval_id or self.state != 'approved':
+        if not self.current_approval_id or self.state not in ('approved', 'pack_ready', 'submitted'):
             raise ValidationError(_('A current approved case is required.'))
         result = self.current_approval_id.check_usability()
         mismatch = any(r.startswith('source_discrepancy:') for r in result['reasons'])

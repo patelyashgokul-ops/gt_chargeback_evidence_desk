@@ -82,7 +82,8 @@ class Submission(models.Model):
             kind = values.get('submission_type')
             if not confirmed or not actual or actual > fields.Datetime.now() or not values.get('channel'):
                 raise ValidationError(_('Confirm an external action that actually occurred, with its channel and non-future datetime.'))
-            if case.state in ('draft', 'collecting', 'ready_for_review', 'cancelled', 'closed'):
+            original_state = case.state
+            if kind != 'correction' and case.state in ('draft', 'collecting', 'ready_for_review', 'cancelled', 'closed'):
                 raise ValidationError(_('Complete approval and amendment preparation before recording submission.'))
             correction = self.browse(values.get('corrects_id')).exists()
             package = self.env['gt.chargeback.pack'].browse(values.get('package_id')).exists()
@@ -97,7 +98,7 @@ class Submission(models.Model):
                 approval = case.current_approval_id
                 if historical:
                     case._require_role(manager=True)
-                    if not authorization.strip() or not package or package.case_id != case or not (evidence or values.get('confirmation_reference')):
+                    if not authorization.strip() or not package or package.case_id != case or not (evidence or values.get('document_supplied') or values.get('confirmation_reference')):
                         raise ValidationError(_('Historical recording requires manager reason and supporting information.'))
                     approval = package.approval_id
                 else:
@@ -119,21 +120,22 @@ class Submission(models.Model):
                     raise ValidationError(_('Additional material requires renewed approval and a new package.'))
             if package:
                 package._access()
-                package.action_verify_integrity()
+                package._verify_package_integrity()
                 if package.case_id != case or (kind != 'correction' and not historical and
                     (not package.current or package.status != 'generated' or package.approval_id != approval)):
                     raise ValidationError(_('Select the current eligible package for this case.'))
-            deadline = correction.deadline if correction else case.response_deadline
-            verified = correction.deadline_verified if correction else case.deadline_verified
-            source = correction.deadline_source if correction else case.deadline_source
+            snapshot = approval.payload['material']
+            deadline = correction.deadline if correction else fields.Datetime.to_datetime(snapshot['response_deadline'])
+            verified = correction.deadline_verified if correction else snapshot['deadline_verified']
+            source = correction.deadline_source if correction else snapshot['deadline_source']
             compliance = 'unknown' if not deadline else 'unverified' if not verified else 'late' if actual > deadline else 'at' if actual == deadline else 'before'
             if compliance == 'late':
                 case._require_role(manager=True)
                 if not authorization.strip():
                     raise ValidationError(_('Late submission requires a manager acknowledgement with a factual explanation.'))
-            if not values.get('confirmation_reference') and not authorization.strip():
+            if not values.get('confirmation_reference') and not (evidence or values.get('document_supplied') or authorization.strip()):
                 raise ValidationError(_('Document a confirmation reference or explain its absence.'))
-            if values.get('confirmation_source') == 'provider' and not (evidence or values.get('confirmation_reference')):
+            if values.get('confirmation_source') == 'provider' and not (evidence or values.get('document_supplied') or values.get('confirmation_reference')):
                 raise ValidationError(_('Document the provider acknowledgement.'))
             if correction:
                 correction._update_history({'current': False})
@@ -146,8 +148,13 @@ class Submission(models.Model):
                 authorization_reason=authorization, authorized_by=self.env.uid if authorization else False,
                 historical_exception=historical, corrects_id=correction.id)
             record = self._insert_history(vals)
-            case._workflow_write({'state': 'submitted', 'amendment_authorization': False})
-            case._event('submission_recorded', new=record.name, reason=vals['explanation'])
+            case._workflow_write({'state': original_state if correction else 'submitted',
+                'amendment_authorization': case.amendment_authorization if correction else False})
+            case._event('submission_corrected' if correction else 'additional_submitted' if kind == 'additional' else 'submission_recorded', new=record.name, reason=vals['explanation'])
+            if compliance == 'late':
+                case._event('late_acknowledged', new=record.name, reason=authorization)
+            if historical:
+                case._event('historical_submission', new=record.name, reason=authorization)
             return record
 
 
@@ -211,7 +218,10 @@ class Outcome(models.Model):
             case._close_correction_activities()
             if case.current_review_id:
                 case._close_review_activity(case.current_review_id)
-            case._event('outcome_recorded', new=record.name, reason=vals['explanation'])
+            case._reset_settlement('External outcome confirmed or revised; settlement completeness requires renewed verification')
+            case._event('outcome_corrected' if previous else 'outcome_recorded', new=record.name, reason=correction_reason or vals['explanation'])
+            case._event('outcome_confirmed', new=record.name)
+            case._event('case_closed', new=record.name)
             return record
 
 
@@ -225,8 +235,8 @@ class FinancialEvent(models.Model):
     external_reference = fields.Char()
     amount = fields.Monetary(required=True)
     currency_id = fields.Many2one('res.currency', required=True)
-    dispute_currency_id = fields.Many2one(related='case_id.currency_id')
-    company_currency_id = fields.Many2one(related='company_id.currency_id')
+    dispute_currency_id = fields.Many2one(related='case_id.currency_id', string='Dispute currency')
+    company_currency_id = fields.Many2one(related='company_id.currency_id', string='Company currency')
     conversion_date = fields.Date()
     dispute_amount = fields.Monetary(currency_field='dispute_currency_id')
     company_amount = fields.Monetary(currency_field='company_currency_id')
@@ -237,6 +247,8 @@ class FinancialEvent(models.Model):
     verified_at = fields.Datetime()
     original_event_id = fields.Many2one('gt.chargeback.financial.event', check_company=True, ondelete='restrict')
     reversal_reason = fields.Text()
+    reversed_by = fields.Many2one('res.users', ondelete='restrict')
+    reversed_at = fields.Datetime()
     duplicate_acknowledgement = fields.Text()
     _positive = models.Constraint('CHECK(amount > 0)', 'Financial amounts must be positive.')
     _reference_unique = models.UniqueIndex('(company_id, provider_id, external_reference) WHERE external_reference IS NOT NULL', 'This provider financial event is already recorded.')
@@ -274,8 +286,9 @@ class FinancialEvent(models.Model):
             case._review_lock()
             self.check_access('write')
             self.invalidate_recordset()
-            if self.status != 'unverified' or not (self.external_reference or self.supporting_evidence_id):
+            if self.status != 'unverified' or not (self.external_reference or self.supporting_evidence_id or self.supporting_file_id):
                 raise ValidationError(_('Only unverified events with a source reference or supporting evidence can be verified.'))
+            self._verify_confirmation()
             native = self.currency_id == case.currency_id == case.company_currency_id
             if native:
                 d_amount = c_amount = self.amount
@@ -307,9 +320,9 @@ class FinancialEvent(models.Model):
             self.invalidate_recordset()
             if not reason.strip() or self.status != ('unverified' if reject else 'verified'):
                 raise ValidationError(_('Provide a reason and select an eligible financial event.'))
-            self._update_history({'status': 'rejected' if reject else 'reversed', 'reversal_reason': reason})
+            self._update_history({'status': 'rejected' if reject else 'reversed', 'reversal_reason': reason, 'reversed_by': self.env.uid, 'reversed_at': fields.Datetime.now()})
             case._reset_settlement(reason)
-            case._event('financial_reversed', new=self.name, reason=reason)
+            case._event('financial_rejected' if reject else 'financial_reversed', new=self.name, reason=reason)
             return True
 
     def action_verify(self):

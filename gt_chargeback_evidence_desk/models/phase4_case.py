@@ -98,12 +98,23 @@ class Case(models.Model):
                 '' if c.settlement_verified else 'Operational recorded cash impact only. Settlement incomplete; missing amounts remain unknown. No final realized loss is available.')
             c.settlement_status = 'verified' if c.settlement_verified else 'partially_verified' if events else 'pending' if c.financial_event_ids or c.outcome_ids else 'unknown'
 
+    def _sync_financial_followup(self):
+        self.ensure_one()
+        kind = self.env.ref('gt_chargeback_evidence_desk.activity_financial')
+        activities = self.activity_ids.filtered(lambda a: a.activity_type_id == kind)
+        if self.settlement_verified:
+            activities.action_feedback(feedback=_('Operational settlement verified.'))
+        elif self.state == 'closed' and not activities:
+            user = self._policy().settlement_user_id or self.user_id
+            self.activity_schedule(activity_type_id=kind.id, user_id=user.id, summary='Verify provider principal and fee settlement')
+
     def _reset_settlement(self, reason):
         self.ensure_one()
         if self.settlement_verified:
             self._event('settlement_invalidated', reason=reason)
         self._workflow_write({'settlement_verified': False, 'principal_complete': False, 'fees_complete': False,
             'totals_acknowledged': False})
+        self._sync_financial_followup()
 
     def _confirm_settlement(self, principal, fees, reason, acknowledged=False):
         self.ensure_one()
@@ -114,6 +125,7 @@ class Case(models.Model):
                 raise ValidationError(_('Explicitly verify complete principal and fee treatment and explain the settlement, including any verified zero.'))
             if self.financial_event_ids.filtered(lambda e: e.status == 'unverified' or (e.status == 'verified' and e.conversion_status == 'unavailable')):
                 raise ValidationError(_('Resolve all unverified events and conversions before confirming settlement.'))
+            self.financial_event_ids._verify_confirmation()
             unusual = self.principal_returned > self.principal_debited or self.net_fees < 0 or self.principal_debited > self.disputed_amount
             if unusual and not acknowledged:
                 raise ValidationError(_('Acknowledge and explain unusual financial totals.'))
@@ -123,10 +135,11 @@ class Case(models.Model):
                 'case_id': self.id, 'external_dispute_id': self.external_dispute_id, 'recorded_by': self.env.uid,
                 'recorded_at': fields.Datetime.now(), 'explanation': reason, 'principal_debited': self.principal_debited,
                 'principal_returned': self.principal_returned, 'net_fees': self.net_fees, 'net_cash_impact': self.net_cash_impact,
-                'events': self.financial_event_ids.filtered(lambda e: e.status == 'verified').ids, 'unusual_acknowledged': acknowledged})
+                'events': {'ids': self.financial_event_ids.filtered(lambda e: e.status == 'verified').ids}, 'unusual_acknowledged': acknowledged})
             self._workflow_write({'settlement_verified': True, 'principal_complete': True, 'fees_complete': True,
                 'settlement_explanation': reason, 'settlement_by': self.env.uid, 'settlement_at': fields.Datetime.now(),
                 'totals_acknowledged': acknowledged})
+            self._sync_financial_followup()
             self._event('settlement_confirmed', reason=reason)
             return True
 
@@ -134,7 +147,7 @@ class Case(models.Model):
         with self.env.cr.savepoint():
             self._require_role(manager=True)
             self._review_lock()
-            if self.state == 'submitted' and not self.amendment_authorization:
+            if self.state == 'submitted':
                 raise ValidationError(_('Authorize a provider-permitted additional evidence amendment first.'))
             if self.state in ('pack_ready', 'submitted'):
                 self._workflow_write({'state': 'approved'})
@@ -142,6 +155,7 @@ class Case(models.Model):
             for pack in self.pack_ids.filtered('current'):
                 pack._update_history({'status': 'invalidated', 'current': False, 'invalidation_reason': reason,
                     'invalidated_by': self.env.uid, 'invalidated_at': fields.Datetime.now()})
+                self._event('pack_invalidated', new=pack.name, reason=reason)
             return result
 
     def _authorize_amendment(self, reason, permitted):
@@ -150,9 +164,13 @@ class Case(models.Model):
             self._review_lock()
             if self.state != 'submitted' or not reason.strip() or not permitted:
                 raise ValidationError(_('A submitted case, factual reason and explicit provider permission are required.'))
-            self._workflow_write({'amendment_authorization': reason})
+            self._workflow_write({'amendment_authorization': reason, 'state': 'pack_ready'})
             self._event('amendment_authorized', reason=reason)
             return self._reopen_approval(reason, True)
+
+    def action_financial_followup(self):
+        return {'type': 'ir.actions.act_window', 'res_model': 'gt.chargeback.case', 'view_mode': 'list,form',
+            'domain': [('settlement_verified', '=', False), ('state', '=', 'closed')]}
 
     def _phase4_wizard(self, operation, event=None):
         self.ensure_one()
@@ -173,6 +191,19 @@ class Case(models.Model):
 
     def action_add_financial(self):
         return self._phase4_wizard('financial')
+
+    def action_correct_settlement(self):
+        return self._phase4_wizard('settlement_reopen')
+
+    def _correct_settlement(self, reason):
+        with self.env.cr.savepoint():
+            self._require_role(manager=True)
+            self._review_lock()
+            if not self.settlement_verified or not reason.strip():
+                raise ValidationError(_('Select a verified settlement and explain the required correction.'))
+            self._reset_settlement(reason)
+            self._event('settlement_corrected', reason=reason)
+        return True
 
     def action_settlement(self):
         return self._phase4_wizard('settlement')
@@ -196,6 +227,10 @@ class Case(models.Model):
         self.provider_id._validate_profile()
         if not self.provider_id.portal_url:
             raise ValidationError(_('Configure the provider HTTPS portal first.'))
+        from urllib.parse import urlsplit
+        url = urlsplit(self.provider_id.portal_url)
+        if url.query or url.fragment:
+            raise ValidationError(_('Configure a plain HTTPS provider portal URL without query parameters or fragments.'))
         return {'type': 'ir.actions.act_url', 'url': self.provider_id.portal_url, 'target': 'new'}
 
 
@@ -218,7 +253,23 @@ class Policy(models.Model):
 
     zip_limit_mb = fields.Integer(default=60, required=True)
     pdf_limit_mb = fields.Integer(default=10, required=True)
+    export_filename_prefix = fields.Char(default='Chargeback', required=True)
+    financial_verification_policy = fields.Text(default='Verify provider cash movements, principal completeness and fee treatment independently. Informational exchange rates do not establish provider settlement values.')
     settlement_user_id = fields.Many2one('res.users', string='Settlement follow-up responsible')
+
+    @api.constrains('settlement_user_id', 'company_id')
+    def _check_settlement_user(self):
+        from .configuration import authorized_assignee
+        for p in self:
+            if p.settlement_user_id and not authorized_assignee(self.env, p.settlement_user_id, p.company_id):
+                raise ValidationError(_('Settlement responsible must be an authorized chargeback user in this company.'))
+
+    @api.constrains('export_filename_prefix')
+    def _check_export_prefix(self):
+        import re
+        for p in self:
+            if not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', p.export_filename_prefix or ''):
+                raise ValidationError(_('Filename prefix must contain 1-32 letters, digits, hyphens or underscores.'))
 
     @api.constrains('zip_limit_mb', 'pdf_limit_mb')
     def _check_pack_limits(self):

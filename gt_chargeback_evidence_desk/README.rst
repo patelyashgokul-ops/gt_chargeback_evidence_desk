@@ -160,8 +160,7 @@ with readiness stated separately. An uninitialized or unconfigured checklist
 cannot be presented as 100% complete. Collected and complete mean internal
 preparation only, never provider acceptance, approval or win probability.
 Merchant response fields use plain text and retain immutable content revisions.
-There are no review transitions, approval snapshots, packs, submission,
-provider API calls, automatic financial/stock operations or AI generation.
+These collection controls feed the review, packaging and external history workflows described below. Provider API calls, automatic financial/stock operations and AI generation remain excluded.
 
 Verification
 ------------
@@ -196,6 +195,94 @@ payload remains unchanged. Check Approval Readiness detects known material
 source differences and verifies integrity before future Phase 4 pack use.
 Unknown/unverified/overdue deadlines require manager risk acknowledgement.
 
-No external submission, final PDF/ZIP, outcomes, reminders or provider API
-operations are implemented. Development evidence and the snapshot format are
+Phase 3 provided the review foundation. Phase 4 extends it with PDF/ZIP packages and manually recorded external facts. Scheduled reminders and provider API operations remain excluded. Development evidence and the snapshot format are
 under .test/048_chargeback_evidence_desk/phase_03/.
+
+
+Phase 4 - approved exports and external history
+-----------------------------------------------
+
+Generate Evidence Pack opens a disclosure preview of the approved merchant
+response, merchant details, evidence titles, categories, filenames, sizes and
+relevant exception explanations. Inspect every document, including sensitive
+content and hidden metadata. The module does not redact documents or scan for
+malware. Correct documents through manager reopening, new revisions and renewed
+independent approval. Legacy Phase 3 approvals lacking merchant snapshot data
+must be renewed before packaging; migration preserves their original payloads.
+
+The QWeb response uses embedded styles and approved snapshot facts. It needs a
+working installed Odoo Community PDF engine. Files are created once, protected,
+and hashed. Standard report downloads also return the preserved PDF bytes.
+ZIP exports preserve approved document bytes and use EVID-001 references without
+internal database identifiers. Only applicable category folders, the response
+PDF and an external evidence index are exported. Internal manifests remain in
+the protected package record. SHA-256 verifies content integrity; it is not a
+legal signature or authenticity certification.
+
+Company policy sets PDF limits (default 10 MB, upper bound 25 MB), ZIP limits
+(default 60 MB, upper bound 120 MB) and safe download filename prefixes.
+Rendering also rejects snapshots exceeding 500 approved evidence records or
+5 MB of JSON. Existing individual file and active/historical evidence limits
+remain enforced. Provider formats, counts and document size guidance are
+manually maintained; warnings do not guarantee portal acceptance of ZIP files.
+Use Individual Approved Evidence when a portal requires separate files.
+
+Generation and downloads do not submit disputes. Record External Submission /
+Acceptance records an action already performed externally, with actual UTC
+time, channel, confirmation source and factual explanation. Contest responses
+require the exact eligible package. Approved acceptance does not require a
+contest ZIP. Late recordings require a manager acknowledgement. Exact deadline
+comparisons are not late; unknown and unverified deadlines remain distinct.
+Recording an earlier on-time action after its deadline does not make it late.
+
+Managers authorize historical-package exceptions and provider-permitted
+additional evidence. Material amendments invalidate the prior approval and
+current package, return preparation to collecting, and require renewed review
+and a new package. Original submissions and files remain available. Correct
+submission metadata with a separate manager correction record, preserving the
+original actor, time and exact package used.
+
+Managers record externally confirmed Won, Lost, Accepted, Withdrawn or Partially
+Won outcomes. Documented closure without any submission is supported explicitly.
+Unknown decision amounts remain unknown. Outcome corrections create new versions.
+Operational closure retains a separate visible settlement follow-up activity;
+only module preparation activities are completed.
+
+Agents propose documented positive financial events. Managers verify actual
+provider movements independently. Unverified, rejected and reversed events do
+not contribute to confirmed totals. Without a reliable financial identifier,
+manager duplicate-risk acknowledgement is required; verification also needs a
+source reference or supporting document. Reversal retains original amounts and
+verification identity. A correction can reference a reversed original event.
+Supporting confirmation documents remain separate from approved case evidence.
+
+In dispute currency, principal debited equals verified debits plus principal
+increase adjustments; principal returned equals verified returns plus principal
+decrease adjustments. Thus a principal decrease adjustment reduces operational
+cash impact through the returned side. Net fees equal charges plus fee increases
+minus fee refunds and fee decreases. Net recorded cash impact equals principal
+debited minus principal returned plus net fees. Recovery percentage equals
+returned principal / debited principal * 100 only when both are known and the
+denominator is positive. Unknown components remain labeled unknown. Unusual
+totals, including negative impact, require documented manager review.
+
+Original event currencies and amounts are retained. Foreign-currency events
+remain unavailable for converted metrics until a manager documents actual
+provider conversion amounts, date and evidence in both dispute and company
+currencies. Informational Odoo exchange rates are never presented as exact
+provider settlement values. Same-currency amounts must reconcile.
+
+Settlement verification requires explicit complete principal and fee treatment,
+including any genuine verified zero, no pending event verification or missing
+conversion, factual explanation and acknowledgement of unusual totals. Only
+then is final realized loss displayed. New events, reversals and outcome
+corrections reset settlement verification while preserving settlement snapshots.
+Correct Settlement Verification supports documented further investigation.
+These are operational metrics, independent of accounting balances. No journal
+entries, refunds, reconciliations or provider requests are created.
+
+Development commands, actual results, demonstrations, PDF/ZIP files and the
+requirements matrix are retained in
+``.test/048_chargeback_evidence_desk/phase_04/``. See REPORT.rst for executed
+checks and any remaining limitations. Phase 5 dashboards and scheduled reminders,
+and Phase 6 release packaging/store materials, remain future work.
