@@ -247,6 +247,18 @@ class TestPhase5(TestPhase4):
         groups = self.dashboard()['financial']
         self.assertEqual({g['currency'] for g in groups}, {'USD', 'EUR'})
         self.assertTrue(all(g['values'][0]['amount'] == 850 for g in groups))
+        for field in self.env['gt.chargeback.case']._fields.values():
+            if field.type=='monetary' and field.store:self.assertFalse(field.aggregator)
+
+    def test_three_decimal_currency_is_not_truncated(self):
+        currency=self.env['res.currency'].create({'name':'XCB','symbol':'X','rounding':0.001,'active':True})
+        self.new_case(currency_id=currency.id,disputed_amount=850.123)
+        group=self.dashboard()['financial'][0]
+        self.assertEqual(group['decimals'],3)
+        self.assertEqual(group['values'][0]['amount'],850.123)
+        w=self.wizard5()
+        html,_=self.env['ir.actions.report'].with_user(self.manager_a).with_context(allowed_company_ids=self.company_a.ids)._render_qweb_html(MODULE+'.action_management_pdf',w.ids)
+        self.assertIn(b'850.123',html)
 
     def test_thresholds(self):
         for index, (hours, threshold) in enumerate(((168, '168'), (72, '72'), (24, '24'), (4, '4'), (0, '4'), (-1, 'overdue'))):
@@ -427,6 +439,24 @@ class TestPhase5(TestPhase4):
         c = self.prepared(response_deadline=self.future(2))
         self.as_user('gt.chargeback.case', self.manager_a)._cron_chargeback_reminders()
         self.assertTrue(c.reminder_ids)
+
+    def test_scheduled_batches_report_actual_remaining_work(self):
+        for index in range(101):self.new_case(external_dispute_id='CRON-BATCH-%s'%index)
+        service=self.as_user('gt.chargeback.case',self.manager_a).with_context(cron_id=self.env.ref(MODULE+'.cron_chargeback_reminders').id)
+        with patch.object(type(self.env['ir.cron']),'_commit_progress',return_value=60) as progress:
+            service._cron_chargeback_reminders()
+            service._cron_chargeback_reminders()
+        self.assertEqual([(c.args[0],c.kwargs['remaining']) for c in progress.call_args_list],[(100,1),(1,0)])
+        self.assertEqual(len(self.as_user('gt.chargeback.reminder',self.manager_a).search([]).case_id),101)
+
+    def test_resolved_closed_cases_are_not_polled(self):
+        c=self.prepared()
+        self.as_user('gt.chargeback.outcome',self.manager_a)._record(c.with_user(self.manager_a),{
+            'outcome_type':'won','decision_at':NOW,'source':'Synthetic provider','explanation':'Synthetic closure'},True)
+        c.with_user(self.manager_a)._confirm_settlement(True,True,'Synthetic provider verifies no movements and no fee')
+        before=(c.reminder_checked_at,c.write_date)
+        self.assertEqual(self.as_user('gt.chargeback.case',self.manager_a)._cron_chargeback_reminders(),0)
+        self.assertEqual(before,(c.reminder_checked_at,c.write_date))
 
     def test_csv_security(self):
         for text in ('=HYPERLINK("evil")', '+CMD', '-CMD', '@SUM(A1)', '\t=evil', '  =evil', '\r=evil'):
@@ -620,7 +650,7 @@ for _name in dir(TestPhase4):
         setattr(TestPhase5, _name, None)
 
 
-@tagged('post_install', '-at_install', 'chargeback_phase5_ui')
+@tagged('post_install', '-at_install', 'chargeback_phase5_ui', '-chargeback_phase5')
 class TestDashboardUi(TestPhase5, HttpCase):
     test_cursor_lock_timeout = 60
 
@@ -668,6 +698,9 @@ class TestDashboardUi(TestPhase5, HttpCase):
                 if(document.querySelector('.gt_cb_dashboard .alert-danger').textContent.includes('Traceback'))throw Error('Unsafe error details');
                 [...document.querySelectorAll('.gt_cb_dashboard .alert-danger button')].find(b=>b.textContent.includes('Reset')).click();
                 await wait(()=>document.querySelector('.gt_table button'));
+                [...document.querySelectorAll('.gt_quick button')].find(b=>b.textContent.includes('Analysis')).click();
+                await wait(()=>document.querySelector('.o_graph_renderer'));
+                history.back();await wait(()=>document.querySelector('.gt_table button'));
                 document.querySelector('.gt_table button').click();
                 await wait(()=>document.querySelector('.o_form_view'));
                 history.back();

@@ -52,7 +52,7 @@ class Case(models.Model):
     deadline_revision_reason = fields.Text(string='Reason for deadline revision')
     remaining_hours = fields.Float(compute='_compute_deadline', string='Remaining hours')
     deadline_status = fields.Selection([('unknown', 'Unknown deadline'), ('unverified', 'Unverified deadline'), ('upcoming', 'Upcoming'),
-        ('due_soon', 'Due soon'), ('overdue', 'Overdue'), ('completed', 'Response completed')],
+        ('due_soon', 'Due soon'), ('overdue', 'Overdue'), ('completed', 'No outstanding response')],
         compute='_compute_deadline', search='_search_deadline_status')
     overdue = fields.Boolean(compute='_compute_deadline', search='_search_overdue')
     state = fields.Selection(STATES, required=True, default='draft', readonly=True, copy=False, tracking=True, index=True)

@@ -180,7 +180,7 @@ class Dashboard(models.AbstractModel):
                        'deadlines': [{'label': k, 'count': len(v), 'action': self._action(v, k)} for k, v in buckets.items() if k != 'later'],
                        'trend': [{'label': k, **v} for k, v in sorted(trend.items())]},
             'workload': workload, 'attention': [{'id': c.id, 'name': c.name, 'provider': c.provider_id.display_name,
-                'customer': c.partner_id.display_name or '', 'amount': c.disputed_amount, 'currency': c.currency_id.name,
+                'customer': c.partner_id.display_name or '', 'amount': c.disputed_amount, 'currency': c.currency_id.name, 'decimals': c.currency_id.decimal_places,
                 'deadline': fields.Datetime.to_string(c.response_deadline), 'verified': c.deadline_verified,
                 'hours': (c.response_deadline-now).total_seconds()/3600 if c.response_deadline else None,
                 'category': self._attention(c, now), 'completeness': c.completeness, 'missing': len(self._missing(c)),
@@ -219,13 +219,13 @@ class Dashboard(models.AbstractModel):
                     (field not in types or e.event_type in types[field]))
                 event_action = {'type': 'ir.actions.act_window', 'name': label + ' — Verified Events', 'res_model': 'gt.chargeback.financial.event',
                                 'views': [(False, 'list'), (False, 'form')], 'domain': [('id', 'in', events.ids)]} if field not in ('disputed_amount', 'open_disputed') else False
-                values.append({'key': field, 'label': label, 'amount': sum(eligible.mapped(source)) if eligible else None,
+                values.append({'key': field, 'label': label, 'amount': currency.round(sum(eligible.mapped(source))) if eligible else None,
                     'partial': len(eligible) != len(records) and field not in ('disputed_amount', 'open_disputed'),
                     'known_cases': len(eligible), 'total_cases': len(records), 'action': self._action(eligible, label), 'event_action': event_action})
             eligible = records.filtered(lambda c: c.principal_debit_known and c.principal_return_known)
-            debit = sum(eligible.mapped('principal_debited'))
-            returned = sum(eligible.mapped('principal_returned'))
-            result.append({'currency': currency.name, 'values': values, 'recovery_rate': returned/debit*100 if debit > 0 else None,
+            debit = currency.round(sum(eligible.mapped('principal_debited')))
+            returned = currency.round(sum(eligible.mapped('principal_returned')))
+            result.append({'currency': currency.name, 'decimals': currency.decimal_places, 'values': values, 'recovery_rate': returned/debit*100 if debit > 0 else None,
                            'recovery_cases': len(eligible), 'recovery_partial': len(eligible) != len(records)})
         return result
 
@@ -237,9 +237,9 @@ class Dashboard(models.AbstractModel):
             values = []
             for key, known in [('principal_debited', 'principal_debit_known'), ('principal_returned', 'principal_return_known'), ('net_fees', 'fees_known')]:
                 contributors = records.filtered(known)
-                values.append({'key': key, 'amount': sum(c._verified_financial_components(True)[key] for c in contributors) if contributors else None,
+                values.append({'key': key, 'amount': currency.round(sum(c._verified_financial_components(True)[key] for c in contributors)) if contributors else None,
                                'partial': len(contributors) != len(records), 'count': len(contributors)})
-            result.append({'currency': currency.name, 'values': values})
+            result.append({'currency': currency.name, 'decimals': currency.decimal_places, 'values': values})
         return result
 
     def _analysis(self, cases, kind):
@@ -270,6 +270,9 @@ class DashboardCase(models.Model):
     _inherit = 'gt.chargeback.case'
 
     disputed_amount = fields.Monetary(aggregator=None)
+    original_amount = fields.Monetary(aggregator=None)
+    checklist_revision = fields.Integer(aggregator=None)
+    evidence_epoch = fields.Integer(aggregator=None)
     report_reason_name = fields.Char(readonly=True, copy=False, string='Reason classification snapshot')
     due_today = fields.Boolean(compute='_compute_due_today', search='_search_due_today')
     dashboard_ready = fields.Boolean(compute='_compute_dashboard_flags', search='_search_dashboard_ready', string='Current Package Ready')

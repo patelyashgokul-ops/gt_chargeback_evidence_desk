@@ -63,9 +63,19 @@ export class ChargebackDashboard extends Component {
     local(value) { return value ? formatDateTime(deserializeDateTime(value)) : "Unknown"; }
     reset() { this.state.filters = {}; this.state.preset = "all"; return this.refresh(); }
     number(value) { return value === null || value === undefined ? "Unavailable" : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value); }
+    money(value, decimals) { return value === null || value === undefined ? "Unavailable" : new Intl.NumberFormat(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value); }
     open(action) { return this.action.doAction(action); }
     openCase(id) { return this.open({ type: "ir.actions.act_window", res_model: "gt.chargeback.case", res_id: id, views: [[false, "form"]] }); }
-    newCase() { return this.open({ type: "ir.actions.act_window", res_model: "gt.chargeback.case", views: [[false, "form"]], context: this.state.filters.company_id ? { default_company_id: this.state.filters.company_id } : {} }); }
+    newCase() {
+        const keys = ["company_id", "provider_id", "reason_id", ...(this.state.data?.manager ? ["user_id"] : [])];
+        const context = Object.fromEntries(keys.filter(k => this.state.filters[k]).map(k => ["default_" + k, this.state.filters[k]]));
+        return this.open({ type: "ir.actions.act_window", res_model: "gt.chargeback.case", views: [[false, "form"]], context });
+    }
+    analysis() {
+        const source = this.state.data.cards.find(c => c.key === "total").action;
+        return this.open({ ...source, name: "Chargeback Analysis - Case Counts", views: [[false, "graph"], [false, "pivot"], [false, "list"], [false, "form"]],
+            context: { graph_measure: "__count__", pivot_measures: ["__count__"] } });
+    }
     report() {
         const context = Object.fromEntries(Object.entries(this.state.filters).filter(([, v]) => v).map(([k,v]) => ["default_" + k,v]));
         return this.open({ type: "ir.actions.act_window", res_model: "gt.chargeback.analytics.wizard", views: [[false, "form"]], target: "new", context });

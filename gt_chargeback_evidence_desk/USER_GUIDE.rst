@@ -1,5 +1,5 @@
 Chargeback Evidence Desk — functional documentation draft
-========================================================
+=========================================================
 
 Scope and installation
 ----------------------
@@ -54,7 +54,7 @@ Approved mandatory exceptions remain labeled as exceptions. Completeness is
 an evidence preparation indicator, never a probability of winning a dispute.
 
 Review, exceptions and approval
-------------------------------
+-------------------------------
 Prepare a factual merchant response and request review. The assigned eligible
 reviewer starts review and decides each exact evidence revision. Corrections
 return preparation to collection while preserving earlier decisions. Resubmit
@@ -70,7 +70,7 @@ reopen approved material with confirmation and a reason before changing it;
 renewed approval and a new package are required.
 
 Packages, submission and outcomes
---------------------------------
+---------------------------------
 Generate Evidence Pack opens a disclosure preview. Review every document,
 including sensitive text and hidden metadata. Confirm disclosure only after
 checking provider requirements. PDF and ZIP files preserve the approved bytes
@@ -92,7 +92,7 @@ Won outcomes. An overdue case is never automatically lost. Favorable closure
 does not invent a principal credit. Corrections create new history versions.
 
 Verifying operational financial recovery
----------------------------------------
+----------------------------------------
 Propose actual provider principal debits, returns, fees and documented
 adjustments. Managers verify the source independently. Reversed, rejected and
 unverified events do not contribute to confirmed amounts. Foreign-currency
@@ -113,7 +113,7 @@ Company policy enables internal reminders by default at 168, 72, 24 and 4 hours,
 plus overdue. Change the distinct whole-hour offsets within policy limits.
 Provider account offsets are legacy informational guidance; active automation
 uses company policy. Due Soon is independently configurable, default 48 hours.
-An hourly private cron processes at most 100 cases in oldest-attempt order.
+A private cron every 30 minutes processes at most 100 cases in oldest-attempt order.
 Retries use case locking and a unique protected history key. The closest
 applicable threshold is selected on late runs; obsolete earlier thresholds do
 not produce a burst. Subsequent more urgent thresholds remain eligible.
@@ -153,7 +153,7 @@ labeled priority categories because it uses company policy.
 
 KPI drill-downs use the contributing authorized case IDs at refresh time.
 Refresh after changing records. Financial metric links also expose contributing
-verified event records. Amounts stay grouped by dispute currency. Verified
+verified event records. Amounts stay grouped by dispute currency and honor each currency decimal precision. Verified
 company-currency movements stay separated when company currencies differ.
 Partial coverage and unavailable amounts are explicit. Recovery is total
 eligible returns / total eligible debits, not an average of case percentages.
@@ -176,13 +176,14 @@ CSV text is protected from spreadsheet formula injection. Evidence bytes,
 merchant response contents, credentials and reviewer notes are excluded.
 
 Known limits and troubleshooting
--------------------------------
+--------------------------------
 Dashboard and report scopes support at most 5,000 cases; narrow company,
 provider or responsible-user scope when prompted. Operational queues retain
 their all-open date scope. Recent activity is limited to 15 safe event labels;
 priority tables show the first 50 cases. Filter pickers return up to 500 provider
-accounts and reasons. The reminder batch is 100 cases per hourly execution;
-large installations must assess this throughput before deployment.
+accounts and reasons. The reminder batch is 100 cases. Odoo receives actual remaining work and can
+continue further batches within its scheduled time budget. Large installations
+must assess throughput before deployment.
 
 For access errors, check application role, enabled companies and filter scope.
 Reset Filters recovers from invalid scope selections. For missing financial

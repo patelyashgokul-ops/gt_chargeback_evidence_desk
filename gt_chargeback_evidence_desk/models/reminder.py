@@ -240,7 +240,17 @@ class Case(models.Model):
         # manager calls remain confined to enabled companies and record rules.
         companies = self.env['res.company'].search([]) if self.env.su else self.env.companies
         service = self.with_context(allowed_company_ids=companies.ids)
-        records = service.search([('company_id', 'in', companies.ids)], order='reminder_checked_at, id', limit=100)
+        domain = [('company_id', 'in', companies.ids), '|', '|',
+                  ('state', 'not in', ['closed', 'cancelled']),
+                  '&', ('settlement_verified', '=', False), '|',
+                  ('outcome_ids', '!=', False), ('financial_event_ids', '!=', False),
+                  ('reminder_ids', 'any', [('status', 'in', ['active', 'unassigned'])])]
+        scheduled = bool(self.env.context.get('cron_id'))
+        if scheduled:
+            # Exclude this run's attempts while Odoo invokes subsequent batches.
+            # Failed cases become retryable on the next normal 30-minute cycle.
+            domain.append(('reminder_checked_at', '<=', now - timedelta(minutes=30)))
+        records = service.search(domain, order='reminder_checked_at, id', limit=100)
         for c in records:
             try:
                 with self.env.cr.savepoint():
@@ -249,6 +259,6 @@ class Case(models.Model):
                 _logger.warning('Chargeback reminder case id %s failed (%s); retry retained', c.id, type(exc).__name__)
             # Attempt cursor is operational metadata, never a success marker.
             c._workflow_write({'reminder_checked_at': now})
-        if self.env.context.get('cron_id'):
-            self.env['ir.cron']._commit_progress(len(records), remaining=0)
+        if scheduled:
+            self.env['ir.cron']._commit_progress(len(records), remaining=service.search_count(domain))
         return len(records)
