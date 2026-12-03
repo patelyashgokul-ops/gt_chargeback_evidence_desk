@@ -177,7 +177,7 @@ class ReviewCase(models.Model):
             checklist=[{'id': l.id, 'code': l.code, 'name': l.name, 'instructions': l.instructions or False,
                 'revision': l.revision, 'category': l.category, 'mandatory': l.mandatory,
                 'not_applicable': l.not_applicable, 'applicability_reason': l.applicability_reason or False,
-                'evidence': sorted(l.evidence_ids.ids)} for l in self.checklist_ids.filtered('current').sorted('id')],
+                'evidence': sorted(l.evidence_ids.filtered('active').ids)} for l in self.checklist_ids.filtered('current').sorted('id')],
             evidence=[{'id': e.id, 'revision': e.revision, 'title': e.title, 'description': e.description or False,
                 'category': e.category, 'source_type': e.source_type, 'snapshot': e.snapshot or False,
                 'checksum': e.checksum or False, 'attachment': e.attachment_id.id,
