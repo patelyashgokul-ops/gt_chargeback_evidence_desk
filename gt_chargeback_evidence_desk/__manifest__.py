@@ -1,10 +1,10 @@
 {
     'name': 'Chargeback Evidence Desk',
-    'summary': 'Approved evidence PDF/ZIP, manual submissions and operational recovery',
+    'summary': 'Evidence workflows, deadline reminders and verified recovery dashboard',
     'author': 'Golok Technology',
     'support': 'patelyash.gokul@gmail.com',
     'category': 'Accounting',
-    'version': '20.0.4.0.0',
+    'version': '20.0.5.0.0',
     'license': 'OPL-1',
     'depends': ['mail', 'sale_stock', 'account_payment'],
     'data': [
@@ -20,7 +20,15 @@
         'views/review_views.xml',
         'report/response.xml',
         'views/phase4_views.xml',
+        'data/reminders.xml',
+        'views/dashboard_views.xml',
+        'report/management.xml',
     ],
+    'assets': {'web.assets_backend': [
+        'gt_chargeback_evidence_desk/static/src/dashboard.js',
+        'gt_chargeback_evidence_desk/static/src/dashboard.xml',
+        'gt_chargeback_evidence_desk/static/src/dashboard.scss',
+    ]},
     'post_init_hook': 'post_init_hook',
     'application': True,
     'installable': True,

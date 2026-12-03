@@ -60,7 +60,7 @@ class Provider(models.Model):
     merchant_reference = fields.Char(required=True)
     active = fields.Boolean(default=True)
     notes = fields.Text(help='Operational notes only. Never enter payment credentials or card data.')
-    reminder_offsets = fields.Char(default='72,24', help='Future reminder offsets in hours, separated by commas. No reminders are sent in this phase.')
+    reminder_offsets = fields.Char(default='72,24', help='Legacy provider guidance in hours. Active automation uses the company policy reminder offsets.')
     portal_url = fields.Char(string='Provider portal HTTPS URL')
     _account_unique = models.Constraint('UNIQUE(company_id, provider_type, merchant_reference)', 'This merchant account already exists for this company and provider.')
 
@@ -146,7 +146,7 @@ class Policy(models.Model):
     def _validate_storage_limits(self):
         for rec in self:
             if not 1 <= rec.upload_limit_mb <= 25 or not rec.upload_limit_mb <= rec.case_storage_limit_mb <= 250:
-                raise ValidationError(_('File limit must be 1–25 MB; case limit must be at least the file limit and at most 250 MB.'))
+                raise ValidationError(_('File limit must be 1â€“25 MB; case limit must be at least the file limit and at most 250 MB.'))
             if not rec.case_storage_limit_mb <= rec.case_history_limit_mb <= 1000:
                 raise ValidationError(_('Historical storage must be at least the active storage limit and at most 1,000 MB.'))
     preparation_instructions = fields.Text(default='Collect genuine source records. Check provider instructions and obtain internal review before external submission.')

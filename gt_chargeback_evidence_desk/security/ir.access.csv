@@ -1,4 +1,8 @@
 id,name,model_id,group_id/id,operation,domain
+access_reminder_agent,reminder history agent,gt.chargeback.reminder,group_agent,r,
+access_reminder_system,reminder history scheduler,gt.chargeback.reminder,base.group_system,cru,
+access_reminder_manager,reminder history manager,gt.chargeback.reminder,group_manager,cru,
+access_analytics_manager,analytics manager,gt.chargeback.analytics.wizard,group_manager,crud,
 access_provider_agent,provider agent,gt.chargeback.provider,group_agent,r,
 access_provider_manager,provider manager,gt.chargeback.provider,group_manager,cru,
 access_reason_agent,reason agent,gt.chargeback.reason,group_agent,r,

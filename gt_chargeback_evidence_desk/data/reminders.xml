@@ -1,0 +1,8 @@
+<odoo>
+ <record id="rule_reminder_company" model="ir.access"><field name="name">Reminder allowed companies</field><field name="model_id" ref="model_gt_chargeback_reminder"/><field name="operation">crud</field><field name="domain">[('company_id', 'in', company_ids)]</field></record>
+ <record id="activity_deadline" model="mail.activity.type"><field name="name">Chargeback Deadline</field><field name="res_model">gt.chargeback.case</field><field name="icon">fa-clock-o</field></record>
+ <record id="activity_deadline_verify" model="mail.activity.type"><field name="name">Chargeback Deadline Verification</field><field name="res_model">gt.chargeback.case</field></record>
+ <record id="activity_missing" model="mail.activity.type"><field name="name">Chargeback Missing Evidence Follow-up</field><field name="res_model">gt.chargeback.case</field></record>
+ <record id="activity_submission" model="mail.activity.type"><field name="name">Chargeback Submission Follow-up</field><field name="res_model">gt.chargeback.case</field></record>
+ <data noupdate="1"><record id="cron_chargeback_reminders" model="ir.cron"><field name="name">Chargeback internal deadline follow-up</field><field name="model_id" ref="model_gt_chargeback_case"/><field name="state">code</field><field name="code">model._cron_chargeback_reminders()</field><field name="user_id" ref="base.user_root"/><field name="interval_number">1</field><field name="interval_type">hours</field><field name="active" eval="True"/></record></data>
+</odoo>

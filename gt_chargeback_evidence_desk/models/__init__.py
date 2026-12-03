@@ -16,3 +16,6 @@ from . import external
 from . import phase4_case
 from . import operation_wizard
 from . import confirmation
+from . import dashboard
+from . import reminder
+from . import analytics

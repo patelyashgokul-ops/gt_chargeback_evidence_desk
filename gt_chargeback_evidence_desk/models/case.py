@@ -90,14 +90,14 @@ class Case(models.Model):
 
     def _deadline_values(self, now):
         self.ensure_one()
-        if self.state in ('submitted', 'closed') and self.response_deadline:
+        if self.state in ('submitted', 'closed', 'cancelled'):
             return 'completed', 0.0
         if not self.response_deadline:
             return 'unknown', 0.0
         hours = (self.response_deadline - now).total_seconds() / 3600
         policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_id.id)], limit=1)
         warning = policy.due_soon_hours or 48
-        return ('overdue' if hours <= 0 else 'due_soon' if hours <= warning else 'upcoming'), hours
+        return ('overdue' if hours < 0 else 'due_soon' if hours <= warning else 'upcoming'), hours
 
     @api.depends('response_deadline', 'state', 'company_id')
     def _compute_deadline(self):
@@ -111,17 +111,17 @@ class Case(models.Model):
             raise ValidationError(_('Unsupported deadline search operator.'))
         values = [value] if operator in ('=', '!=') else value
         now = fields.Datetime.now()
-        pending = Domain('state', 'not in', ['submitted', 'closed'])
+        pending = Domain('state', 'not in', ['submitted', 'closed', 'cancelled'])
         known = Domain('response_deadline', '!=', False)
-        domains = {'unknown': ~known,
-                   'completed': known & ~pending,
-                   'overdue': pending & known & Domain('response_deadline', '<=', now)}
+        domains = {'unknown': pending & ~known,
+                   'completed': ~pending,
+                   'overdue': pending & known & Domain('response_deadline', '<', now)}
         soon, upcoming = [], []
         for company in self.env.companies:
             policy = self.env['gt.chargeback.policy'].search([('company_id', '=', company.id)], limit=1)
             threshold = now + timedelta(hours=policy.due_soon_hours or 48)
             scope = pending & Domain('company_id', '=', company.id)
-            soon.append(scope & Domain('response_deadline', '>', now) & Domain('response_deadline', '<=', threshold))
+            soon.append(scope & Domain('response_deadline', '>=', now) & Domain('response_deadline', '<=', threshold))
             upcoming.append(scope & Domain('response_deadline', '>', threshold))
         domains['due_soon'] = Domain.OR(soon)
         domains['upcoming'] = Domain.OR(upcoming)

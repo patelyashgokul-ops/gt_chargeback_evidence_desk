@@ -1,0 +1,23 @@
+.gt_cb_dashboard {
+    height: 100%; overflow-y: auto; padding: clamp(16px, 2.4vw, 36px); background: #f4f7fb; color: #182b46;
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap; margin-bottom:22px; }
+    h1 { font-size:28px; font-weight:700; margin:8px 0; } h2 { margin:28px 0 14px; font-size:21px; font-weight:650; }
+    h3 { font-size:17px; font-weight:650; } h2 small { display:block; font-size:12px; color:#58677c; margin-top:6px; }
+    p { color:#506079; line-height:1.6; } small { display:block; color:#58677c; font-size:11px; }
+    .gt_eyebrow { font-size:11px; letter-spacing:1.5px; font-weight:700; color:#416caa; }
+    .gt_actions { display:flex; flex-wrap:wrap; gap:8px; } .gt_filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; background:white; border:1px solid #dce4ef; border-radius:12px; padding:18px; }
+    label { font-size:12px; font-weight:600; } .form-select,.form-control { margin-top:6px; } .gt_meta { margin-top:12px; font-size:12px; }
+    .gt_kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; }
+    .gt_kpi { text-align:left; border:1px solid #dce4ef; border-radius:12px; background:white; padding:18px; color:inherit; transition:box-shadow .15s; min-width:0; }
+    .gt_kpi:hover { box-shadow:0 4px 18px #16325218; border-color:#4b7ec4; } .gt_kpi span { display:block; font-size:12px; min-height:32px; } .gt_kpi strong { display:block; font-size:30px; margin:8px 0; color:#255ca0; }
+    .gt_urgent { border-left:4px solid #b62e38; } .gt_urgent strong { color:#b62e38; }
+    .gt_table { border:1px solid #dce4ef; background:white; border-radius:12px; overflow-x:auto; } table { margin:0; width:100%; table-layout:fixed; font-size:12px; } th,td { padding:14px!important; overflow-wrap:anywhere; vertical-align:top; } th { background:#edf2f8!important; }
+    .gt_financial,.gt_charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:16px; }
+    article { background:white; border:1px solid #dce4ef; border-radius:12px; padding:20px; }
+    article button { width:100%; background:transparent; border:0; border-bottom:1px solid #edf1f6; padding:10px 0; text-align:left; color:inherit; } article button:hover { background:#f1f6fd; }
+    .gt_financial strong { display:block; color:#255ca0; font-size:17px; } .gt_financial span { font-size:12px; }
+    .gt_charts button span { display:flex; justify-content:space-between; gap:12px; } meter { width:100%; height:15px; } .gt_trend { margin-top:16px; }
+    .gt_activity { list-style:none; padding:0; background:white; border-radius:12px; border:1px solid #dce4ef; } .gt_activity li { padding:12px 18px; border-bottom:1px solid #edf1f6; } .gt_loading { padding:12px; }
+    button:focus-visible { outline:3px solid #f0a435; outline-offset:2px; }
+    @media(max-width:800px) { padding:14px; table { table-layout:auto; } th,td { padding:9px!important; } h1 { font-size:24px; } }
+}

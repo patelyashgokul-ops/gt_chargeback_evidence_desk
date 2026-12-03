@@ -54,8 +54,8 @@ class ReviewCase(models.Model):
             now + timedelta(hours=hours.get(company.id, 48))) for company in self.env.companies]
         threshold = SQL('CASE %s ELSE %s END', SQL(' ').join(thresholds), now + timedelta(hours=48))
         deadline = table['response_deadline']
-        return SQL("CASE WHEN %s IS NULL THEN 'unknown' WHEN %s IN ('submitted','closed') THEN 'completed' WHEN %s <= %s THEN 'overdue' WHEN %s <= %s THEN 'due_soon' ELSE 'upcoming' END",
-            deadline, table['state'], deadline, now, deadline, threshold)
+        return SQL("CASE WHEN %s IN ('submitted','closed','cancelled') THEN 'completed' WHEN %s IS NULL THEN 'unknown' WHEN %s < %s THEN 'overdue' WHEN %s <= %s THEN 'due_soon' ELSE 'upcoming' END",
+            table['state'], deadline, deadline, now, deadline, threshold)
 
     def _read_group_groupby(self, table, groupby_spec):
         if groupby_spec == 'deadline_status':
