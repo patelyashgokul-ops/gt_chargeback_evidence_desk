@@ -28,8 +28,7 @@ class ReviewCase(models.Model):
     def _compute_review_warnings(self):
         for case in self:
             warnings, blocking = case._review_warnings()
-            case.review_warnings = '
-'.join(blocking + warnings + (['Deadline unknown or unverified: manager acknowledgement required.']
+            case.review_warnings = '\n'.join(blocking + warnings + (['Deadline unknown or unverified: manager acknowledgement required.']
                 if not case.response_deadline or not case.deadline_verified else []) + (['Overdue: internal approval does not prove late submission is accepted.'] if case.overdue else []))
 
     @api.model_create_multi
@@ -39,7 +38,7 @@ class ReviewCase(models.Model):
         for vals in vals_list:
             if vals.get('reviewer_id'):
                 self._require_role(manager=True)
-        prepared = [dict(v, **{f: [] if f.endswith('_ids') else False for f in OWNED}) for v in vals_list]
+        prepared = [dict(v, reviewer_id=v.get('reviewer_id', False), **{f: [] if f.endswith('_ids') else False for f in OWNED}) for v in vals_list]
         records = super().create(prepared)
         for case in records:
             if case.reviewer_id:
@@ -62,6 +61,9 @@ class ReviewCase(models.Model):
         if 'reviewer_id' in vals:
             for case in self:
                 case._event('reviewer_assigned', new=str(vals['reviewer_id']))
+        if set(vals) - {'active', 'notes', 'user_id', 'reviewer_id', 'deadline_revision_reason'}:
+            for case in self:
+                case._event('material_updated', reason=', '.join(sorted(vals)))
         return result
 
     def _workflow_write(self, vals):

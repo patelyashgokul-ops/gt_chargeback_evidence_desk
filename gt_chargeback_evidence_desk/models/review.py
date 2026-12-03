@@ -173,8 +173,7 @@ class Review(models.Model):
                 raise AccessError(_('Independent review is required. A configured manager exception requires a case-specific justification.'))
         warnings, blocking = case._review_warnings()
         if blocking:
-            raise ValidationError('
-'.join(blocking))
+            raise ValidationError('\n'.join(blocking))
         if warnings and not warning_reason.strip():
             raise ValidationError(_('Acknowledge the financial and evidence warnings with a factual explanation.'))
         late = case.response_deadline and case.response_deadline <= fields.Datetime.now()

@@ -17,6 +17,18 @@ EVENTS = [('created', 'Case created'), ('collection', 'Collection started'),
           ('exception_proposed', 'Applicability exception proposed'),
           ('response_updated', 'Merchant response updated'), ('item_updated', 'Disputed items updated')]
 
+EVENTS += [(key, label) for key, label in [
+    ('material_updated', 'Material case information changed'), ('review_requested', 'Internal review requested'),
+    ('reviewer_assigned', 'Reviewer assigned'), ('reviewer_reassigned', 'Reviewer reassigned'),
+    ('review_started', 'Review started'), ('evidence_reviewed', 'Evidence decision recorded'),
+    ('exception_requested', 'Mandatory exception requested'), ('exception_decided', 'Mandatory exception decided'),
+    ('exception_recommended', 'Exception recommendation recorded'), ('warning_acknowledged', 'Financial or evidence warning acknowledged'),
+    ('deadline_acknowledged', 'Deadline risk acknowledged'), ('review_changes_requested', 'Corrections requested'),
+    ('review_withdrawn', 'Review withdrawn'), ('review_approved', 'Internal review approved'),
+    ('approval_created', 'Immutable approval snapshot created'), ('approval_invalidated', 'Approval invalidated'),
+    ('approval_reopened', 'Approved case reopened'), ('self_review_exception', 'Manager self-review exception applied'),
+    ('source_discrepancy', 'Known source discrepancy identified'), ('source_resolved', 'Source discrepancy resolved')]]
+
 
 class Timeline(models.Model):
     _name = 'gt.chargeback.timeline'
