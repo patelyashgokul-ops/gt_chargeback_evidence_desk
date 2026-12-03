@@ -158,6 +158,31 @@ class Review(models.Model):
         self.check_access('read')
         return self.case_id._review_wizard(review=self)
 
+    def _validate_approval_material(self):
+        """Authoritative material validator shared with future pack freshness.
+
+        Actor, live workflow, policy and late-review acknowledgements belong to
+        the approval boundary. Immutable approvals retain their historical policy
+        and acknowledgements; mere passage of time does not invalidate them.
+        """
+        self.ensure_one()
+        self.check_access('read')
+        case = self.case_id
+        case.check_access('read')
+        if case.current_review_id != self or digest(case._review_material()) != self.evidence_fingerprint:
+            raise ValidationError(_('The submitted review material is no longer current.'))
+        case._validate_review_request(approval=True)
+        if self.line_ids.filtered(lambda l: l.decision in ('pending', 'clarification')):
+            raise ValidationError(_('Resolve every evidence decision before approval.'))
+        missing = case.checklist_ids.filtered(lambda l: l.current and l.mandatory and not self._requirement_satisfied(l))
+        if missing:
+            raise ValidationError(_('Mandatory requirements need accepted evidence or manager-approved exceptions: %s', ', '.join(missing.mapped('name'))))
+        warnings, blocking = case._review_warnings()
+        if blocking:
+            raise ValidationError('\n'.join(blocking))
+        case._verify_review_integrity()
+        return warnings
+
     def _validate_approval(self, self_reason='', warning_reason='', deadline_reason=''):
         self._guard()
         if self.status != 'in_review':
@@ -168,19 +193,11 @@ class Review(models.Model):
         policy.invalidate_recordset()
         if self.policy_snapshot != {'independent_required': True, 'allow_manager_self_review': policy.allow_manager_self_review}:
             raise ValidationError(_('Approval policy changed; withdraw and request a new review.'))
-        case._validate_review_request(approval=True)
-        if self.line_ids.filtered(lambda l: l.decision in ('pending', 'clarification')):
-            raise ValidationError(_('Resolve every evidence decision before approval.'))
-        missing = case.checklist_ids.filtered(lambda l: l.current and l.mandatory and not self._requirement_satisfied(l))
-        if missing:
-            raise ValidationError(_('Mandatory requirements need accepted evidence or manager-approved exceptions: %s', ', '.join(missing.mapped('name'))))
+        warnings = self._validate_approval_material()
         contributors = case._material_contributors() | {self.requested_by.id}
         if self.env.uid in contributors:
             if not self.policy_snapshot.get('allow_manager_self_review') or not manager(self.env) or not self_reason.strip():
                 raise AccessError(_('Independent review is required. A configured manager exception requires a case-specific justification.'))
-        warnings, blocking = case._review_warnings()
-        if blocking:
-            raise ValidationError('\n'.join(blocking))
         if warnings and not warning_reason.strip():
             raise ValidationError(_('Acknowledge the financial and evidence warnings with a factual explanation.'))
         late = case.response_deadline and case.response_deadline <= fields.Datetime.now()
@@ -412,8 +429,18 @@ class Approval(models.Model):
     invalidated_at = fields.Datetime()
     manifest_ids = fields.One2many('gt.chargeback.approval.evidence', 'approval_id')
     integrity_valid = fields.Boolean(compute='_compute_integrity')
+    applied_policy = fields.Char(compute='_compute_summary')
+    approved_evidence_count = fields.Integer(compute='_compute_summary')
+    approved_exception_count = fields.Integer(compute='_compute_summary')
     _version_unique = models.Constraint('UNIQUE(case_id, version)', 'Approval version already exists.')
     _current_unique = models.UniqueIndex("(case_id) WHERE status = 'current'", 'A current approval already exists.')
+
+    @api.depends('payload')
+    def _compute_summary(self):
+        for approval in self:
+            approval.approved_evidence_count = len((approval.payload or {}).get('evidence', []))
+            approval.approved_exception_count = len((approval.payload or {}).get('exceptions', []))
+            approval.applied_policy = _('Documented manager self-review exception') if (approval.payload or {}).get('self_review') else _('Independent internal review')
 
     @api.depends('payload', 'fingerprint')
     def _compute_integrity(self):
@@ -439,6 +466,10 @@ class Approval(models.Model):
             case._verify_review_integrity()
         except (ValidationError, AccessError):
             reasons.append('evidence_integrity_or_access_failed')
+        try:
+            self.review_id._validate_approval_material()
+        except (ValidationError, AccessError):
+            reasons.append('approval_material_validation_failed')
         for row in self.manifest_ids:
             if row.manifest != next((m for m in self.payload['evidence'] if m['evidence_id'] == row.evidence_id.id), None):
                 reasons.append('manifest_mismatch')
@@ -454,7 +485,7 @@ class Approval(models.Model):
                     reasons.append('source_comparison_unavailable:%s' % e.id)
         for item in self.payload['exceptions']:
             exception = self.env['gt.chargeback.exception'].browse(item['id'])
-            if not exception.exists() or exception.decision != 'approved' or exception._manifest() != item:
+            if not exception.exists() or exception.decision != 'approved' or exception.superseded or exception._manifest() != item:
                 reasons.append('exception_changed')
         return {'usable': not reasons, 'reasons': sorted(set(reasons)), 'approval_id': self.id}
 

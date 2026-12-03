@@ -23,9 +23,21 @@ class ReviewCase(models.Model):
     approval_ids = fields.One2many('gt.chargeback.approval', 'case_id', readonly=True)
     exception_ids = fields.One2many('gt.chargeback.exception', 'case_id', readonly=True)
     accept_explanation = fields.Text(string='Accept-dispute decision explanation')
+    review_version = fields.Integer(related='current_review_id.version')
+    review_status = fields.Selection(related='current_review_id.status')
+    review_requested_at = fields.Datetime(related='current_review_id.requested_at')
+    review_completed_at = fields.Datetime(related='current_review_id.completed_at')
+    approval_version = fields.Integer(related='current_approval_id.version')
+    approval_status = fields.Selection(related='current_approval_id.status')
+    pending_exception_count = fields.Integer(compute='_compute_pending_exceptions')
     review_line_ids = fields.One2many(related='current_review_id.line_ids', readonly=True)
     review_readiness = fields.Float(related='current_review_id.review_readiness')
     review_warnings = fields.Text(compute='_compute_review_warnings')
+
+    @api.depends('exception_ids.decision', 'exception_ids.superseded')
+    def _compute_pending_exceptions(self):
+        for case in self:
+            case.pending_exception_count = len(case.exception_ids.filtered(lambda e: e.decision == 'pending' and not e.superseded))
 
     def _compute_review_warnings(self):
         for case in self:

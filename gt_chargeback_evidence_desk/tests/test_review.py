@@ -591,7 +591,7 @@ class TestReviewUi(ChargebackCase, HttpCase):
         action = self.env.ref(MODULE + '.action_cases')
         self.browser_js('/odoo/action-%s/%s' % (action.id, case.id), """
             (async () => {
-                const wait = async fn => {for(let i=0;i<300;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,100));}throw Error('Review UI timeout');};
+                const wait = async fn => {for(let i=0;i<300;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,100));}throw Error('Review UI timeout: '+document.querySelector('[name="review_line_ids"]')?.outerHTML?.slice(0,3000));};
                 await wait(()=>document.querySelector('.o_form_view'));
                 for(const label of ['Evidence Review','Exceptions','Review History','Approval History']){
                     if(![...document.querySelectorAll('.o_notebook .nav-link')].some(t=>t.textContent.trim()===label))throw Error('Missing '+label);
@@ -650,3 +650,47 @@ class TestReviewUi(ChargebackCase, HttpCase):
                     console.log('test successful');return;
                 }await new Promise(r=>setTimeout(r,100));}throw Error('Manager review policy missing');})().catch(console.error);
         """, login='cb_manager_a', timeout=120)
+
+
+@tagged('post_install', '-at_install', 'chargeback_phase3_http')
+class TestReviewHttp(ChargebackCase, HttpCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.requirement_a.write({'category': 'other'})
+        cls.env['gt.chargeback.policy'].search([('company_id', '=', cls.company_a.id)]).write({'default_reviewer_id': cls.reviewer_a.id})
+        (cls.agent_a | cls.agent_b | cls.reviewer_a | cls.outsider).write({'password': 'test-password'})
+        cls.portal = new_test_user(cls.env, login='cb_review_portal', password='test-password',
+            groups='base.group_portal', company_id=cls.company_a.id)
+
+    def _case(self):
+        case = TestReview.prepared(self)
+        case.action_request_review()
+        return case
+
+    def _downloads(self, case):
+        import hashlib
+        evidence = case.evidence_ids
+        url = '/web/content/%s?download=true' % evidence.attachment_id.id
+        self.authenticate('cb_reviewer_a', 'test-password')
+        response = self.url_open(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(hashlib.sha256(response.content).hexdigest(), evidence.checksum)
+        for login in ('cb_unauthorized', 'cb_agent_b', 'cb_review_portal', None):
+            self.authenticate(login, 'test-password' if login else None)
+            for field in ('raw', 'db_datas'):
+                self.assertIn(self.url_open('/web/content/ir.attachment/%s/%s?download=true' % (evidence.attachment_id.id, field)).status_code, (403, 404))
+            self.assertIn(self.url_open(url).status_code, (403, 404))
+        token = evidence.attachment_id._get_raw_access_token()
+        self.assertIn(self.url_open(url + '&access_token=' + token).status_code, (403, 404))
+
+    def test_t91_t92_t93_pending_review_http_downloads(self):
+        self._downloads(self._case())
+
+    def test_approved_revision_http_downloads(self):
+        case = self._case()
+        review = case.current_review_id.with_user(self.reviewer_a)
+        review.action_start()
+        review.line_ids._decide('accepted')
+        review._approve()
+        self._downloads(case)
