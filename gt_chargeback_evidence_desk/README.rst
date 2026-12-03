@@ -1,15 +1,18 @@
-Chargeback Evidence Desk - Phase 1
+Chargeback Evidence Desk - Phase 2
 ========================================
 
 Publisher: Golok Technology. Support: patelyash.gokul@gmail.com.
-Odoo 20 Community; OPL-1. The sole direct dependency is Community ``mail``
-(LGPL-3; used through supported inheritance, without copied vendor code).
+Odoo 20 Community; OPL-1. Direct dependencies are Community ``mail``,
+``sale_stock`` and ``account_payment``. Integrations use supported inheritance
+and source references; no core, vendor or third-party addon source is patched.
 
 Scope
 -----
 Manual provider account profiles, internal dispute classifications, evidence
 preparation templates, company policy, dispute intake, deadline queues and an
-append-only business timeline. Only draft, collecting and justified manager
+append-only business timeline, controlled business-record collection, immutable
+evidence revisions, case-specific checklist snapshots and factual merchant
+response revisions. Only draft, collecting and justified manager
 cancellation are implemented. Reserved later states cannot be imported or
 written directly. There are no provider connections or scheduled reminders.
 
@@ -46,7 +49,7 @@ sequence with a runtime year prefix; gaps are normal after failed transactions.
 
 Security and history
 --------------------
-All six business models have global allowed-company rules. Configuration is
+All case-owned business models and collection wizards have global allowed-company rules. Configuration is
 manager-only for creation/editing; no normal role can delete configuration,
 cases or events. Company ownership is immutable. Linked providers, reasons,
 requirements and customers use Odoo company checks. Responsible users must be
@@ -69,27 +72,102 @@ policy and sequence; upgrade repeats setup without replacing user changes.
 Standard mail security is supplemented by company/role rules on case-linked
 messages, activities and attachments. Recipients/followers and activity users
 must be authorized internal users. Case attachments cannot be public or use
-sharing tokens. This phase provides ordinary private chatter only; it does
-not implement an evidence attachment repository. Do not put credentials,
+sharing tokens. Evidence files additionally have immutable attachment ownership,
+content and provenance, including guarded direct ORM and binary-route access.
+Do not put credentials,
 card numbers, CVV/CVC, PIN, track data or authentication secrets into any field.
 Free-text notes are not a card-data detection or redaction system.
 
-Future integration boundaries
------------------------------
-Source-verified Community models available locally include ``sale.order``
-(``sale``), ``payment.provider`` / ``payment.transaction`` (``payment``),
-``account.move`` (``account``), and ``stock.picking`` / ``stock.move`` (``stock``).
-None is a Phase 1 dependency or link. Later phases should add only required
-dependencies, immutable independent checklist snapshots, evidence provenance,
-review decisions, package revisions, external submission confirmation and
-externally supported outcomes. Never infer provider acceptance from internal
-requirements. Templates are internal guidance, not official network codes.
-Template updates must affect only future snapshots, not historical approvals.
+Evidence collection and source access
+-------------------------------------
+Link relevant sales orders, online transactions (including refund children),
+accounting payments, customer invoices/credit notes, deliveries and returns.
+Source access, company, commercial customer, currency and actual order
+relationships are revalidated server-side. Child delivery contacts are valid
+when they belong to the same commercial customer. An external order reference
+and manual disputed items support cases with no Odoo sales order.
+
+Source-model permissions are not granted by a chargeback role. The collector
+must already have access to the selected source. In this actual Odoo 20 ORM,
+constraints run under sudo, so create/write also validate explicitly in the
+caller's original environment. No source collection is elevated. Optional
+payment-method descriptions and carrier fields are omitted when unavailable.
+
+An explicitly collected snapshot becomes part of the protected case. Later
+snapshot access follows case permissions even if the reader cannot access the
+original sales, accounting or stock record. This intentional boundary enables
+authorized colleagues to prepare evidence for case agents. Only selected
+source documents are copied; source attachments and chatter are not bulk
+copied. Standard PDF generation uses standard report APIs without creating or
+changing a source attachment. A working standard Odoo PDF engine is required.
+
+Authorization is distinct from completed payment. Pending/failed payments
+are never called successful. Accounting and transaction representations are
+flagged when they describe the same payment; no artificial payment total is
+created. A credit note does not prove a card refund. A Done stock operation is
+internal dispatch evidence, never proof of customer receipt. POD documents are
+separate uploads or selected genuine source documents, initially unverified.
+
+Document integrity, storage and revisions
+-----------------------------------------
+Use Collect from Odoo or Upload Evidence. PDF, PNG and JPEG files undergo
+extension, MIME, signature, size, safe-filename and practical structure checks.
+PDFs with encrypted/active content and images with excessive resolution are
+rejected. There is no malware scanner or automatic sensitive-data detector.
+Documents use private Odoo attachment storage and SHA-256 content hashes.
+Core image postprocessing is disabled for collected files to preserve bytes.
+
+Default file limit is 10 MB (manager range 1–25 MB); active case storage is
+50 MB (up to 250 MB). A retained-history limit defaults to 250 MB (up to
+1,000 MB and at least the active limit), including superseded documents, so
+repeated superseding cannot bypass storage controls. Case row locks, a
+physical evidence epoch update and a database uniqueness constraint protect
+concurrent uploads, including transactions with older repeatable-read snapshots.
+Retry a rejected concurrent operation after the competing operation completes.
+
+Binary content, historical snapshots, provenance and revision identities cannot
+be edited through ORM fields or attachment endpoints. Supersede instead of
+delete. Refreshing a changed structured source creates a new revision and
+preserves the old one. Explicitly collect revised source files or reports.
+Identical bytes within a case reuse a single evidence record; evidence can
+satisfy multiple checklist requirements. Uploaded document revisions can select
+the active revision they supersede. Manual statements and external references
+are clearly labeled; external references are never fetched by the server.
+
+Checklist and preparation readiness
+----------------------------------
+Start Collection snapshots the reason's active requirement templates.
+Initialize Checklist safely handles eligible pre-existing cases; repeated
+initialization is idempotent. The 20.0.2.0.0 migration initializes Phase 1 cases
+already collecting without changing their financial values, state, deadlines,
+identity or existing timeline events. No evidence is fabricated by migration.
+
+Template changes do not rewrite existing checklists. Managers can change the
+reason through a confirmed wizard with justification, preserving prior
+checklists and evidence. Link real active evidence to requirements. Mandatory
+exceptions remain unresolved; only optional requirements may be marked Not
+Applicable with an explanation. POD coverage considers every linked shipment,
+including a shipment whose structured snapshot has not yet been collected.
+Returns are distinguished from outbound shipments. Service-only requirements
+follow configured reason templates rather than a universal shipment rule.
+
+Completeness is satisfied mandatory applicable requirements divided by all
+mandatory applicable requirements. Zero mandatory requirements displays 0%,
+with readiness stated separately. An uninitialized or unconfigured checklist
+cannot be presented as 100% complete. Collected and complete mean internal
+preparation only, never provider acceptance, approval or win probability.
+Merchant response fields use plain text and retain immutable content revisions.
+There are no review transitions, approval snapshots, packs, submission,
+provider API calls, automatic financial/stock operations or AI generation.
 
 Verification
 ------------
 Reusable Odoo fixtures live in ``tests/common.py``; the discovered tests use
 the installed ``TransactionCase``, ``new_test_user`` and post-install tags.
-Phase scripts, isolated cluster, logs, synthetic demonstration and completion
-report live under ``.test/048_chargeback_evidence_desk/phase_01/``.
-See that directory's report for exact commands and actual results.
+Phase 1 evidence remains under ``.test/048_chargeback_evidence_desk/phase_01/``.
+Phase 2 commands, isolated databases, logs, synthetic demonstration, concurrent
+races, HTTP download attempts and browser smoke evidence live under
+``.test/048_chargeback_evidence_desk/phase_02/``. See its completion report for
+actual results and remaining environment requirements. Tests use
+``chargeback_phase2``, ``chargeback_security``, ``chargeback_http`` and
+``chargeback_ui`` tags; never run development fixtures against genuine data.

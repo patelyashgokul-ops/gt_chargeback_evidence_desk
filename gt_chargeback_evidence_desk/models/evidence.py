@@ -154,7 +154,7 @@ class Evidence(models.Model):
             if source.operation == 'validation' and source.state == 'done':
                 status = 'payment_method_validation_only'
             result.update(reference=source.reference, provider_reference=source.provider_reference,
-                          date=str(source.create_date), amount=source.amount, currency=source.currency_id.name,
+                          date=str(source.create_date), last_state_change=str(source.last_state_change), amount=source.amount, currency=source.currency_id.name,
                           status=status, operation=source.operation,
                           method=source.payment_method_id.name if source.payment_method_id.has_access('read') else False,
                           accounting_payment_id=source.payment_id.id, source_transaction_id=source.source_transaction_id.id,
@@ -174,6 +174,8 @@ class Evidence(models.Model):
             source.move_ids.check_access('read')
             result.update(scheduled_date=str(source.scheduled_date), completion_date=str(source.date_done),
                           destination=source.partner_id.display_name, order_id=source.sale_id.id,
+                          destination_city=source.partner_id.city, destination_postal_code=source.partner_id.zip,
+                          destination_country=source.partner_id.country_id.code,
                           return_of=source.return_id.id, backorder_of=source.backorder_id.id,
                           internal_dispatch_only=True, customer_receipt_confirmed=False,
                           carrier=source.carrier_id.name if 'carrier_id' in source._fields else False,
@@ -212,7 +214,10 @@ class Evidence(models.Model):
                 ('source_res_id', '=', source.id), ('source_type', '=', 'report'), ('snapshot', '=', snapshot), ('category', '=', category)], limit=1)
             if existing:
                 return existing
-            data, _format = self.env['ir.actions.report']._render_qweb_pdf(xmlid, res_ids=source.ids)
+            data, _format = self.env['ir.actions.report'].with_context(
+                report_pdf_no_attachment=True, force_report_rendering=True)._render_qweb_pdf(xmlid, res_ids=source.ids)
+            if _format != 'pdf':
+                raise ValidationError(_('Configure a working standard Odoo PDF engine before collecting generated PDF documents. Structured snapshots and authorized original documents remain available.'))
             filename, mime = 'document.pdf', 'application/pdf'
         vals = dict(case_id=case.id, category=category, title=title or source.display_name,
                     source_type='report' if report else 'odoo', source_model=source._name, source_res_id=source.id,

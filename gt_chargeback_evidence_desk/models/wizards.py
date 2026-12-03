@@ -89,7 +89,7 @@ class CollectWizard(models.TransientModel):
             Evidence = self.env['gt.chargeback.evidence']
             for model, field in SOURCE_FIELDS.items():
                 for source in self[field]:
-                    category = {'sale.order': 'order', 'payment.transaction': 'payment', 'account.payment': 'payment',
+                    category = {'sale.order': 'order', 'payment.transaction': 'refund' if model == 'payment.transaction' and source.operation == 'refund' else 'payment', 'account.payment': 'payment',
                                 'account.move': 'refund' if model == 'account.move' and source.move_type == 'out_refund' else 'invoice',
                                 'stock.picking': 'shipment'}[model]
                     evidence = Evidence._collect_source(self.case_id, source, category)

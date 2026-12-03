@@ -231,6 +231,14 @@ class TestEvidence(Phase2Case):
         case.write({'transaction_ids': [Command.link(self.tx.id)]})
         self.assertEqual(json.loads(self.collect(case, self.tx, 'authorization').snapshot)['status'], 'authorized')
 
+    def test_refund_transaction_state(self):
+        self.online_provider.support_refund = 'partial'
+        refund = self.tx.copy({'reference': 'TX-SYNTHETIC-REFUND', 'operation': 'refund', 'source_transaction_id': self.tx.id,
+            'amount': -100, 'state': 'done'})
+        case = self.prepared_case()
+        case.write({'transaction_ids': [Command.set((self.tx | refund).ids)]})
+        self.assertEqual(json.loads(self.collect(case, refund, 'refund').snapshot)['status'], 'refunded')
+
     def test_t17_partial_shipments(self):
         case = self.prepared_case()
         case.write({'picking_ids': [Command.set(self.pickings.ids)]})
@@ -680,6 +688,27 @@ class TestEvidence(Phase2Case):
         with self.assertRaises(AccessError):
             original.write({'content': 'Tampered'})
 
+    def test_binary_revision_preserves_original(self):
+        case = self.new_case()
+        original = self.upload(case, category='communication')
+        revised = self.evidence_model(case)._upload(case, {'title': 'Revised genuine document', 'category': 'communication',
+            'source_description': 'Synthetic revised source', 'evidence_date': fields.Date.today()},
+            self.png, 'revision.png', previous=original)
+        self.assertEqual(revised.previous_id, original)
+        self.assertEqual(revised.revision, 2)
+        self.assertEqual(original.attachment_id.raw.content, self.pdf)
+        self.assertFalse(original.active)
+        self.assertNotEqual(original.checksum, revised.checksum)
+
+    def test_source_and_snapshot_have_distinct_access_boundaries(self):
+        case = self.prepared_case()
+        evidence = self.collect(case).with_user(self.agent_a)
+        with self.assertRaises(AccessError):
+            self.order.with_user(self.agent_a).read(['name'])
+        self.assertIn('SO-CB-DEMO-001', evidence.snapshot)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            evidence.action_refresh()
+
     def test_unrelated_attachment_injection(self):
         case = self.prepared_case()
         original = self.env['ir.attachment'].create({'name': 'file.pdf', 'raw': self.pdf,
@@ -722,6 +751,17 @@ class TestEvidence(Phase2Case):
 
 @tagged('post_install', '-at_install', 'chargeback_http')
 class TestEvidenceHttp(Phase2Case, HttpCase):
+    def test_standard_report_snapshot_and_reuse(self):
+        case = self.prepared_case()
+        self.env['ir.config_parameter'].set_param('report.url', self.base_url())
+        before = self.env['ir.attachment'].search([('res_model', '=', 'sale.order'), ('res_id', '=', self.order.id)]).ids
+        evidence = self.evidence_model(case)._collect_source(case, self.order.with_env(case.env), 'order', report=True)
+        self.assertEqual(evidence.mimetype, 'application/pdf')
+        self.assertTrue(evidence.attachment_id.raw.content.startswith(b'%PDF-'))
+        again = self.evidence_model(case)._collect_source(case, self.order.with_env(case.env), 'order', report=True)
+        self.assertEqual(evidence, again)
+        self.assertEqual(before, self.env['ir.attachment'].search([('res_model', '=', 'sale.order'), ('res_id', '=', self.order.id)]).ids)
+
     def test_http_download_roles(self):
         case = self.new_case()
         evidence = self.upload(case)
