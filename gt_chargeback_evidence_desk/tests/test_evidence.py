@@ -856,6 +856,7 @@ class TestEvidenceHttp(Phase2Case, HttpCase):
     def test_standard_report_snapshot_and_reuse(self):
         case = self.prepared_case()
         self.env['ir.config_parameter'].set_str('report.url', self.base_url())
+        self.env['ir.config_parameter'].set_str('web.base.url', self.base_url())
         # Build the real legacy-renderer CSS variants sequentially before
         # wkhtmltopdf requests them in parallel through the shared test cursor.
         for bundle in ('web.report_assets_common', 'web.report_assets_pdf'):
