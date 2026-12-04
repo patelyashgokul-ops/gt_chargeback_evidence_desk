@@ -1,6 +1,6 @@
 {
     'name': 'Chargeback Evidence Desk',
-    'summary': 'Evidence workflows, deadline reminders and verified recovery dashboard',
+    'summary': 'Manage card dispute deadlines, collect genuine order, payment and delivery evidence, prepare reviewed dispute response packages, and track verified financial recovery.',
     'author': 'Golok Technology',
     'support': 'patelyash.gokul@gmail.com',
     'category': 'Accounting',
