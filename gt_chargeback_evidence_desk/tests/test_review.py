@@ -632,7 +632,7 @@ class TestReviewUi(ChargebackCase, HttpCase):
                     if(![...document.querySelectorAll('.o_notebook .nav-link')].some(t=>t.textContent.trim()===label))throw Error('Missing '+label);
                 }
                 document.querySelector('button[name="action_start_review"]').click();
-                await new Promise(r=>setTimeout(r,700));
+                await wait(()=>!document.querySelector('button[name="action_start_review"]') && document.querySelector('button[name="action_approve_review"]'));
                 [...document.querySelectorAll('.o_notebook .nav-link')].find(t=>t.textContent.trim()==='Evidence Review').click();
                 const decide=await wait(()=>document.querySelector('[name="review_line_ids"] button[name="action_decide"]'));
                 decide.click();

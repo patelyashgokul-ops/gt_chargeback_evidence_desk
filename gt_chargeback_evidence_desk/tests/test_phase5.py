@@ -727,7 +727,9 @@ class TestManagementHttp(TestPhase4Http):
         permitted=self.url_open(csv_url)
         self.assertEqual(permitted.status_code,200)
         self.assertEqual(permitted.content,wizard.export_file.content)
-        response=self.url_open(pdf_url)
+        # Cold wkhtmltopdf/font initialization on Windows can exceed the
+        # generic 12-second HTTP helper limit. Still require a real PDF/200.
+        response=self.url_open(pdf_url, timeout=120)
         self.assertEqual(response.status_code,200)
         self.assertTrue(response.content.startswith(b'%PDF'))
         for login in ('cb_agent_a','cb_agent_b','cb_unauthorized','p4_portal',None):
