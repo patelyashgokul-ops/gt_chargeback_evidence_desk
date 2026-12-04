@@ -88,7 +88,7 @@ class Case(models.Model):
             rec.company_amount = rec.currency_id._convert(rec.disputed_amount, rec.company_currency_id, rec.company_id, rec.conversion_date)
             rec.conversion_status = 'available'
 
-    def _deadline_values(self, now):
+    def _deadline_values(self, now, warning_hours=None):
         self.ensure_one()
         if self.state in ('submitted', 'closed', 'cancelled'):
             return 'completed', 0.0
@@ -97,15 +97,22 @@ class Case(models.Model):
         hours = (self.response_deadline - now).total_seconds() / 3600
         if not self.deadline_verified:
             return 'unverified', hours
-        policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_id.id)], limit=1)
-        warning = policy.due_soon_hours or 48
+        if warning_hours is None:
+            policy = self.env['gt.chargeback.policy'].search([('company_id', '=', self.company_id.id)], limit=1)
+            warning_hours = policy.due_soon_hours or 48
+        warning = warning_hours
         return ('overdue' if hours < 0 else 'due_soon' if hours <= warning else 'upcoming'), hours
 
     @api.depends('response_deadline', 'deadline_verified', 'state', 'company_id')
     def _compute_deadline(self):
         now = fields.Datetime.now()
+        # Keep the lookup local to this compute and under the requesting user's
+        # record rules. Each company retains its own threshold without an
+        # additional policy query per case.
+        policies = self.env['gt.chargeback.policy'].search([('company_id', 'in', self.company_id.ids)])
+        warnings = {p.company_id.id: p.due_soon_hours or 48 for p in policies}
         for rec in self:
-            rec.deadline_status, rec.remaining_hours = rec._deadline_values(now)
+            rec.deadline_status, rec.remaining_hours = rec._deadline_values(now, warnings.get(rec.company_id.id, 48))
             rec.overdue = rec.deadline_status == 'overdue'
 
     def _search_deadline_status(self, operator, value):

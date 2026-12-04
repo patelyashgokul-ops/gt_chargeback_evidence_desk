@@ -1,7 +1,7 @@
 Chargeback Evidence Desk
 ========================
 
-Golok Technology | Odoo 20 Community | Version 20.0.5.0.0 | OPL-1 | USD 149
+Golok Technology | Odoo 20 Community | Version 20.0.5.0.1 | OPL-1 | USD 149
 Support: patelyash.gokul@gmail.com
 
 Prepare factual, independently reviewed dispute responses from genuine merchant

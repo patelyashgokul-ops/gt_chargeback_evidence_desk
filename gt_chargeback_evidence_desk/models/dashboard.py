@@ -100,13 +100,15 @@ class Dashboard(models.AbstractModel):
         all_cases = self._cases(scope)
         current = all_cases.filtered(lambda c: c.state in OPEN)
         pending = current.filtered(lambda c: c.state != 'submitted')
+        policies = self.env['gt.chargeback.policy'].search([('company_id', 'in', pending.company_id.ids)])
+        warning_hours = {p.company_id.id: p.due_soon_hours or 48 for p in policies}
         buckets = {k: pending.filtered(lambda c: self._attention(c, now) == k)
                    for k in ('overdue', '24h', '72h', '7d', 'unknown', 'later')}
         ready = cases.filtered(lambda c: c._dashboard_package_ready())
         groups = {
             'total': ('Total Disputes', cases), 'open': ('Open Disputes', cases.filtered(lambda c: c.state in OPEN)),
             'due_soon': ('Due Soon - within company threshold', pending.filtered(lambda c: c.deadline_verified and c.response_deadline and
-                now <= c.response_deadline <= now + timedelta(hours=c._policy().due_soon_hours or 48))),
+                now <= c.response_deadline <= now + timedelta(hours=warning_hours.get(c.company_id.id, 48)))),
             'overdue': ('Overdue', buckets['overdue']), 'unknown': ('Unknown / Unverified Deadlines', buckets['unknown']),
             'missing': ('Missing Mandatory Evidence', current.filtered(lambda c: bool(self._missing(c)))),
             'uninitialized': ('Uninitialized Checklists', current.filtered(lambda c: not c.checklist_revision)),

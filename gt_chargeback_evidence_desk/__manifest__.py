@@ -4,7 +4,7 @@
     'author': 'Golok Technology',
     'support': 'patelyash.gokul@gmail.com',
     'category': 'Accounting',
-    'version': '20.0.5.0.0',
+    'version': '20.0.5.0.1',
     'license': 'OPL-1',
     'depends': ['mail', 'sale_stock', 'account_payment'],
     'data': [

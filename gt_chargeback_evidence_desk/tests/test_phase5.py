@@ -5,7 +5,7 @@ from datetime import datetime
 from datetime import timedelta
 from unittest.mock import patch
 
-from odoo import fields
+from odoo import fields, Command
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged, HttpCase
 from odoo.tests.common import ChromeBrowser
@@ -36,6 +36,45 @@ class TestPhase5(TestPhase4):
         self.assertEqual(self.cards(d)['total']['count'], 0)
         self.assertEqual(d['financial'], [])
         self.assertEqual(d['activity'], [])
+
+    def test_verified_deadline_queries_do_not_grow_per_case(self):
+        def counts():
+            self.env.invalidate_all()
+            before=self.env.cr.sql_log_count
+            self.dashboard()
+            dashboard_queries=self.env.cr.sql_log_count-before
+            self.env.invalidate_all()
+            cases=self.as_user('gt.chargeback.case').search([])
+            before=self.env.cr.sql_log_count
+            cases.read(['deadline_status'])
+            return dashboard_queries,self.env.cr.sql_log_count-before
+        for i in range(10):
+            self.new_case(external_dispute_id='QUERY-%s'%i,response_deadline=fields.Datetime.now()+timedelta(hours=24),deadline_verified=True,deadline_source='Synthetic notice')
+        small=counts()
+        for i in range(10,50):
+            self.new_case(external_dispute_id='QUERY-%s'%i,response_deadline=fields.Datetime.now()+timedelta(hours=24),deadline_verified=True,deadline_source='Synthetic notice')
+        large=counts()
+        self.assertLessEqual(large[0],small[0]+10,'Dashboard repeats policy queries per case')
+        self.assertLessEqual(large[1],small[1]+5,'Deadline list repeats policy queries per case')
+
+    def test_batched_deadlines_keep_company_thresholds_separate(self):
+        policies=self.env['gt.chargeback.policy']
+        policies.search([('company_id','=',self.company_a.id)]).due_soon_hours=72
+        policies.search([('company_id','=',self.company_b.id)]).due_soon_hours=12
+        deadline=fields.Datetime.now()+timedelta(hours=24)
+        a=self.new_case(response_deadline=deadline,deadline_verified=True,deadline_source='Synthetic A notice')
+        b=self.as_user('gt.chargeback.case',self.agent_b).create({'company_id':self.company_b.id,'provider_id':self.provider_b.id,'reason_id':self.reason_b.id,'currency_id':self.usd.id,'disputed_amount':100,'external_dispute_id':'THRESHOLD-B','response_deadline':deadline,'deadline_verified':True,'deadline_source':'Synthetic B notice'})
+        user=self.make_user('cb_release_thresholds','manager',self.company_a)
+        user.write({'company_ids':[Command.link(self.company_b.id)]})
+        cases=self.as_user('gt.chargeback.case',user).browse([a.id,b.id])
+        self.assertEqual(cases.mapped('deadline_status'),['due_soon','upcoming'])
+        self.assertEqual(self.cards(self.dashboard(user=user))['due_soon']['count'],1)
+
+    def test_management_usd_amounts_keep_two_decimal_places(self):
+        self.new_case(disputed_amount=850)
+        wizard=self.wizard5()
+        html,_=self.env['ir.actions.report'].with_user(self.manager_a).with_context(allowed_company_ids=self.company_a.ids)._render_qweb_html(MODULE+'.action_management_pdf',wizard.ids)
+        self.assertIn(b'850.00',html)
 
     def test_card_drilldown_reconciles(self):
         c = self.prepared(complete=False, response_deadline=self.future(-1))

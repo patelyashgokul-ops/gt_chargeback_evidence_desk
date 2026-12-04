@@ -20,7 +20,7 @@ class TestFoundation(ChargebackCase):
         manifest = ast.literal_eval((Path(__file__).parents[1] / '__manifest__.py').read_text())
         self.assertEqual(manifest['depends'], ['mail', 'sale_stock', 'account_payment'])
         self.assertEqual(manifest['license'], 'OPL-1')
-        self.assertEqual(manifest['version'], '20.0.5.0.0')
+        self.assertEqual(manifest['version'], '20.0.5.0.1')
 
     def test_t03_provider(self):
         rec = self.as_user('gt.chargeback.provider', self.manager_a).create({
