@@ -1,4 +1,4 @@
-<odoo><menuitem id="menu_root" name="Chargeback Evidence Desk" sequence="35" groups="group_agent"/>
+<odoo><menuitem id="menu_root" name="Chargeback Evidence Desk" sequence="35" groups="group_agent" web_icon="gt_chargeback_evidence_desk,static/description/icon.png"/>
 <menuitem id="menu_cases" name="Chargebacks" parent="menu_root" action="action_cases" sequence="10"/>
 <menuitem id="menu_my_cases" name="My Chargebacks" parent="menu_root" action="action_my_cases" sequence="20"/>
 <menuitem id="menu_due_soon" name="Due Soon" parent="menu_root" action="action_due_soon" sequence="30"/>
