@@ -1,324 +1,111 @@
-Chargeback Evidence Desk - Phase 5
-==================================
+Chargeback Evidence Desk
+========================
 
-Publisher: Golok Technology. Support: patelyash.gokul@gmail.com.
-Odoo 20 Community; OPL-1. Direct dependencies are Community ``mail``,
-``sale_stock`` and ``account_payment``. Integrations use supported inheritance
-and source references; no core, vendor or third-party addon source is patched.
+Golok Technology | Odoo 20 Community | Version 20.0.5.0.0 | OPL-1 | USD 149
+Support: patelyash.gokul@gmail.com
 
-Scope
------
-Manual provider account profiles, internal dispute classifications, evidence
-preparation templates, company policy, dispute intake, deadline queues and an
-append-only business timeline, controlled business-record collection, immutable
-evidence revisions, case-specific checklist snapshots and factual merchant
-response revisions, independent approval, preserved PDF/ZIP packages, manual
-external submission and outcomes, verified financial tracking, operational
-dashboards, secure management reporting and internal deadline reminders.
-Workflow state and protected history cannot be imported or written directly.
-There are no payment provider connections.
+Prepare factual, independently reviewed dispute responses from genuine merchant
+evidence, then record actual external submissions, provider outcomes and verified
+financial movements. Read USER_GUIDE.rst for the complete operating procedures.
 
-Install, grant Chargeback Manager to a trusted internal configuration user,
-configure provider accounts and Company Policy, then grant Agent/Reviewer
-roles as appropriate. Agents can edit draft and collecting cases in their
-allowed companies. Only managers can reassign cases or cancel with a reason.
-Reviewers inherit Agent capabilities and independently review exact evidence
-revisions. Managers control exceptions and verified financial settlement.
+Installation and first use
+--------------------------
+1. Back up the database and filestore before installing or upgrading.
+2. Extract the ZIP so gt_chargeback_evidence_desk is directly inside an Odoo
+   custom addons directory. Include that directory in the server addons path.
+3. Restart Odoo, update the Apps list in developer mode, and install Chargeback
+   Evidence Desk. Community mail, sale_stock and account_payment are required.
+   Use the PDF renderer and fonts supported by your Odoo installation.
+4. Assign Chargeback Manager to the configuration owner. Assign Agent and
+   Reviewer roles with the correct allowed companies to operational users.
+5. Configure provider profiles, actual merchant references, dispute reasons,
+   reason-based evidence requirements, and Company Policy for every company.
+6. Select an independent reviewer and eligible escalation manager. Review
+   upload/storage limits, reminder thresholds and scheduled actions.
+7. Practice with clearly synthetic records before handling live disputes.
 
-Financial and deadline conventions
-----------------------------------
-Original transaction amounts are explicitly unknown until verified. A known
-zero is a verified zero and therefore cannot cover a positive disputed amount.
-Amounts in different currencies are displayed separately and are not directly
-compared. Company equivalents require an explicit conversion date and, for
-different currencies, actual positive rates on or before that date for both
-currencies. Missing conversion data displays Unavailable, never a financial
-estimate. No accounting, payment, refund or stock record is created.
+Operational workflow
+---------------------
+Register a dispute and verify its actual deadline. Link authorized source
+orders, payments, invoices and deliveries; collect document revisions and
+complete the reason-based checklist. Write a factual merchant response and
+request independent review. Correct rejected or unclear material, or request
+a documented authorized exception for genuinely unavailable evidence.
 
-Odoo stores UTC datetimes and displays them in the user's timezone. Enter the
-actual provider response deadline using that convention and retain its source
-reference and IANA timezone. Deadline verification is explicit. A revision
-requires a fresh reason and clears verification unless explicitly reverified.
-Historical deadlines are valid. At the exact deadline the case is overdue;
-the configured warning boundary is inclusive. Indicators are nonstored and
-queue searches use the current time. Cancellation does not assert provider
-response completion; an expired cancelled case remains overdue unless archived.
+After approval, generate and inspect the response PDF and evidence ZIP. Submit
+through the provider portal or another authorized channel yourself, then record
+the actual external action, time, reference and exact package version. Package
+generation or download never constitutes submission. Record externally supported
+outcomes separately from financial events; managers verify the movements and
+confirm complete principal/fee settlement only when the facts support it.
 
-Identifiers preserve original input. A separate trimmed value is unique for
-company/provider account; case is significant. Blank identifiers are allowed
-only during draft intake. PostgreSQL enforces duplicates even for concurrent
-transactions. Internal numbers are unique per company and use a company
-sequence with a runtime year prefix; gaps are normal after failed transactions.
+Evidence and integrity
+-----------------------
+PDF, PNG and JPEG uploads are subject to content, format, size and configured
+storage checks. Collected revisions, approval snapshots, package versions and
+audit history are protected. Reopen approved material through authorized actions
+and obtain renewed approval when correcting it. SHA-256 detects changed bytes;
+it does not prove a document's factual authenticity. Malware scanning is not
+provided. Never store full payment card numbers, CVV/PINs or provider credentials.
 
-Security and history
---------------------
-All case-owned business models and collection wizards have global allowed-company rules. Configuration is
-manager-only for creation/editing; no normal role can delete configuration,
-cases or events. Company ownership is immutable. Linked providers, reasons,
-requirements and customers use Odoo company checks. Responsible users must be
-active internal application users authorized for the company.
+An internal completed shipment does not prove carrier-confirmed customer receipt.
+A credit note does not establish a confirmed card refund. Pending or failed
+payments do not establish successful payment. Merchants must supply the actual
+proof and check the provider's current document and upload requirements.
 
-This verified Odoo 20 source replaces legacy ``ir.model.access`` and
-``ir.rule`` with ``ir.access``. Explicit group grants are installed from
-``security/ir.access.csv``; ungrouped ``crud`` restrictions with company
-domains are installed from ``security/rules.xml``. The prompt's legacy CSV
-filename cannot be loaded by this registry. No legacy security shim or core
-patch is used. Group classification uses ``res.groups.privilege``.
+Financial definitions
+----------------------
+Only applicable verified movements with documented conversion values contribute.
+Confirmed principal debit minus confirmed principal returned plus net fees equals
+net recorded cash outflow. Recovery is eligible principal returned divided by
+eligible principal debit. Different currencies remain separate; missing values
+remain unavailable. Final realized loss requires verified complete settlement.
+A favorable provider outcome alone never establishes recovered funds.
 
-Events are generated by private methods after authorized operations in the
-same transaction. Public audit creation/write/unlink always fail, including
-with forged context flags. Only event insertion and narrow configuration setup
-use elevated access. Setup serializes on each company row and preserves
-existing/archived configuration. New companies receive their own templates,
-policy and sequence; upgrade repeats setup without replacing user changes.
+Synthetic illustration: USD 850 debit - USD 500 returned + USD 15 fee = USD 365
+net outflow, with 58.82% principal recovery. This is not a promised result.
 
-Standard mail security is supplemented by company/role rules on case-linked
-messages, activities and attachments. Recipients/followers and activity users
-must be authorized internal users. Case attachments cannot be public or use
-sharing tokens. Evidence files additionally have immutable attachment ownership,
-content and provenance, including guarded direct ORM and binary-route access.
-Do not put credentials,
-card numbers, CVV/CVC, PIN, track data or authentication secrets into any field.
-Free-text notes are not a card-data detection or redaction system.
+Dashboard, reminders and management reporting
+---------------------------------------------
+The operational dashboard shows deadline attention, evidence gaps, review queues,
+submission readiness and settlement follow-up. Reporting date filters use case
+receipt dates; urgent queues retain their explicitly labeled all-open scope.
+Managers can generate management PDF and secure UTF-8 CSV exports. Case-count
+charts avoid adding principal across incompatible currencies. Internal scheduled
+activities follow the configured company policy and preserve reminder history.
 
-Evidence collection and source access
--------------------------------------
-Link relevant sales orders, online transactions (including refund children),
-accounting payments, customer invoices/credit notes, deliveries and returns.
-Source access, company, commercial customer, currency and actual order
-relationships are revalidated server-side. Child delivery contacts are valid
-when they belong to the same commercial customer. An external order reference
-and manual disputed items support cases with no Odoo sales order.
+Known limits and troubleshooting
+--------------------------------
+Dashboard/report scopes are bounded at 5,000 cases; narrow company/provider/user
+filters for larger installations. Priority tables show 50 records, recent activity
+15 events, provider/reason pickers up to 500 entries, and reminder batches 100 cases.
+Assess local runtime, renderer and database throughput for your own workload.
 
-Source-model permissions are not granted by a chargeback role. The collector
-must already have access to the selected source. In this actual Odoo 20 ORM,
-constraints run under sudo, so create/write also validate explicitly in the
-caller's original environment. No source collection is elevated. Optional
-payment-method descriptions and carrier fields are omitted when unavailable.
+For access errors, check the application role, active companies and source-record
+permissions. For missing financial values, verify real movements and provider
+conversions instead of inventing zeros. For stale approvals or packages, run the
+explicit integrity/readiness action and follow controlled correction/reapproval.
+For PDF issues, check the Odoo rendering engine and fonts. After an upgrade,
+legacy approvals without required merchant facts need renewed approval before
+current package generation; original history remains preserved.
 
-An explicitly collected snapshot becomes part of the protected case. Later
-snapshot access follows case permissions even if the reader cannot access the
-original sales, accounting or stock record. This intentional boundary enables
-authorized colleagues to prepare evidence for case agents. Only selected
-source documents are copied; source attachments and chatter are not bulk
-copied. Standard PDF generation uses standard report APIs without creating or
-changing a source attachment. The generated sales PDF view omits embedded
-machine-readable sales files through the supported report builder hook; original
-files and ordinary sales printing are unchanged. A working standard Odoo PDF
-engine is required.
+Scope exclusions
+-----------------
+Provider profiles are manual. No gateway API integration, automatic external
+submission, refund, accounting entry or bank reconciliation is performed. There
+is no formal security certification, document authenticity certification, or
+guarantee that a provider will accept the evidence or decide in your favor.
 
-Authorization is distinct from completed payment. Pending/failed payments
-are never called successful. Accounting and transaction representations are
-flagged when they describe the same payment; no artificial payment total is
-created. A credit note does not prove a card refund. A Done stock operation is
-internal dispatch evidence, never proof of customer receipt. POD documents are
-separate uploads or selected genuine source documents, initially unverified.
+Upgrade, uninstall and support
+-------------------------------
+Back up both database and filestore before upgrade; update the addon through Apps
+and verify company policy, roles, existing history and report generation afterward.
+Uninstall removes module-owned dispute/evidence/review/package/submission/outcome/
+financial history. Reinstallation initializes the application; it does not restore
+that history. Standard Odoo source documents have their own application lifecycle.
+Never uninstall to troubleshoot a live dispute without a verified backup.
 
-Document integrity, storage and revisions
------------------------------------------
-Use Collect from Odoo or Upload Evidence. PDF, PNG and JPEG files undergo
-extension, MIME, signature, size, safe-filename and practical structure checks.
-PDFs with encrypted/active content and images with excessive resolution are
-rejected. There is no malware scanner or automatic sensitive-data detector.
-Documents use private Odoo attachment storage and SHA-256 content hashes.
-Core image postprocessing is disabled for collected files to preserve bytes.
-
-Default file limit is 10 MB (manager range 1–25 MB); active case storage is
-50 MB (up to 250 MB). A retained-history limit defaults to 250 MB (up to
-1,000 MB and at least the active limit), including superseded documents, so
-repeated superseding cannot bypass storage controls. Case row locks, a
-physical evidence epoch update and a database uniqueness constraint protect
-concurrent uploads, including transactions with older repeatable-read snapshots.
-Retry a rejected concurrent operation after the competing operation completes.
-
-Binary content, historical snapshots, provenance and revision identities cannot
-be edited through ORM fields or attachment endpoints. Supersede instead of
-delete. Refreshing a changed structured source creates a new revision and
-preserves the old one. Explicitly collect revised source files or reports.
-Identical bytes within a case reuse a single evidence record; evidence can
-satisfy multiple checklist requirements. Uploaded document revisions can select
-the active revision they supersede. Manual statements and external references
-are clearly labeled; external references are never fetched by the server.
-
-Checklist and preparation readiness
------------------------------------
-Start Collection snapshots the reason's active requirement templates.
-Initialize Checklist safely handles eligible pre-existing cases; repeated
-initialization is idempotent. The 20.0.2.0.0 migration initializes Phase 1 cases
-already collecting without changing their financial values, state, deadlines,
-identity or existing timeline events. No evidence is fabricated by migration.
-
-Template changes do not rewrite existing checklists. Managers can change the
-reason through a confirmed wizard with justification, preserving prior
-checklists and evidence. Link real active evidence to requirements. Mandatory
-exceptions remain unresolved; only optional requirements may be marked Not
-Applicable with an explanation. POD coverage considers every linked shipment,
-including a shipment whose structured snapshot has not yet been collected.
-Returns are distinguished from outbound shipments. Service-only requirements
-follow configured reason templates rather than a universal shipment rule.
-
-Completeness is satisfied mandatory applicable requirements divided by all
-mandatory applicable requirements. Zero mandatory requirements displays 0%,
-with readiness stated separately. An uninitialized or unconfigured checklist
-cannot be presented as 100% complete. Collected and complete mean internal
-preparation only, never provider acceptance, approval or win probability.
-Merchant response fields use plain text and retain immutable content revisions.
-These collection controls feed the review, packaging and external history workflows described below. Provider API calls, automatic financial/stock operations and AI generation remain excluded.
-
-Verification
-------------
-Reusable Odoo fixtures live in ``tests/common.py``; the discovered tests use
-the installed ``TransactionCase``, ``new_test_user`` and post-install tags.
-Phase 1 evidence remains under ``.test/048_chargeback_evidence_desk/phase_01/``.
-Phase 2 commands, isolated databases, logs, synthetic demonstration, concurrent
-races, HTTP download attempts and browser smoke evidence live under
-``.test/048_chargeback_evidence_desk/phase_02/``. See its completion report for
-actual results and remaining environment requirements. Tests use
-``chargeback_phase2``, ``chargeback_security``, ``chargeback_http`` and
-``chargeback_ui`` tags; never run development fixtures against genuine data.
-
-Phase 3 — internal review and approval
---------------------------------------
-
-Agents request review from collecting cases after collecting mandatory evidence
-or proposing explicit documented exceptions. Managers configure the company
-default reviewer; independent review is required. Use the Review queue or case
-Evidence Review tab to start review and decide exact evidence revisions. Internal
-acceptance never establishes external authenticity or provider acceptance.
-
-Review Actions / Exceptions opens documented actions for exception requests,
-manager exception decisions, recommendations, reassignment, corrections,
-withdrawal and approval. Corrections return the case to collecting while keeping
-all earlier decisions and evidence. Every resubmission creates a new version.
-
-Approval creates a deterministic immutable JSON snapshot and protected evidence
-manifest. Approved material cannot be changed directly. A manager must reopen
-with confirmation and a justification; the old approval is invalidated and its
-payload remains unchanged. Check Approval Readiness detects known material
-source differences and verifies integrity before future Phase 4 pack use.
-Unknown/unverified/overdue deadlines require manager risk acknowledgement.
-
-Phase 3 provided the review foundation. Phase 4 extends it with PDF/ZIP packages and manually recorded external facts. Phase 5 adds internal reminders; provider API operations remain excluded. Development evidence and the snapshot format are
-under .test/048_chargeback_evidence_desk/phase_03/.
-
-
-Phase 4 - approved exports and external history
------------------------------------------------
-
-Generate Evidence Pack opens a disclosure preview of the approved merchant
-response, merchant details, evidence titles, categories, filenames, sizes and
-relevant exception explanations. Inspect every document, including sensitive
-content and hidden metadata. The module does not redact documents or scan for
-malware. Correct documents through manager reopening, new revisions and renewed
-independent approval. Legacy Phase 3 approvals lacking merchant snapshot data
-must be renewed before packaging; migration preserves their original payloads.
-
-The QWeb response uses embedded styles and approved snapshot facts. It needs a
-working installed Odoo Community PDF engine. Files are created once, protected,
-and hashed. Standard report downloads also return the preserved PDF bytes.
-ZIP exports preserve approved document bytes and use EVID-001 references without
-internal database identifiers. Only applicable category folders, the response
-PDF and an external evidence index are exported. Internal manifests remain in
-the protected package record. SHA-256 verifies content integrity; it is not a
-legal signature or authenticity certification.
-
-Company policy sets PDF limits (default 10 MB, upper bound 25 MB), ZIP limits
-(default 60 MB, upper bound 120 MB) and safe download filename prefixes.
-Rendering also rejects snapshots exceeding 500 approved evidence records or
-5 MB of JSON. Existing individual file and active/historical evidence limits
-remain enforced. Provider formats, counts and document size guidance are
-manually maintained; warnings do not guarantee portal acceptance of ZIP files.
-Use Individual Approved Evidence when a portal requires separate files.
-
-Generation and downloads do not submit disputes. Record External Submission /
-Acceptance records an action already performed externally, with actual UTC
-time, channel, confirmation source and factual explanation. Contest responses
-require the exact eligible package. Approved acceptance does not require a
-contest ZIP. Late recordings require a manager acknowledgement. Exact deadline
-comparisons are not late; unknown and unverified deadlines remain distinct.
-Recording an earlier on-time action after its deadline does not make it late.
-
-Managers authorize historical-package exceptions and provider-permitted
-additional evidence. Material amendments invalidate the prior approval and
-current package, return preparation to collecting, and require renewed review
-and a new package. Original submissions and files remain available. Correct
-submission metadata with a separate manager correction record, preserving the
-original actor, time and exact package used.
-
-Managers record externally confirmed Won, Lost, Accepted, Withdrawn or Partially
-Won outcomes. Documented closure without any submission is supported explicitly.
-Unknown decision amounts remain unknown. Outcome corrections create new versions.
-Operational closure retains a separate visible settlement follow-up activity;
-only module preparation activities are completed.
-
-Agents propose documented positive financial events. Managers verify actual
-provider movements independently. Unverified, rejected and reversed events do
-not contribute to confirmed totals. Without a reliable financial identifier,
-manager duplicate-risk acknowledgement is required; verification also needs a
-source reference or supporting document. Reversal retains original amounts and
-verification identity. A correction can reference a reversed original event.
-Supporting confirmation documents remain separate from approved case evidence.
-
-In dispute currency, principal debited equals verified debits plus principal
-increase adjustments; principal returned equals verified returns plus principal
-decrease adjustments. Thus a principal decrease adjustment reduces operational
-cash impact through the returned side. Net fees equal charges plus fee increases
-minus fee refunds and fee decreases. Net recorded cash impact equals principal
-debited minus principal returned plus net fees. Recovery percentage equals
-returned principal / debited principal * 100 only when both are known and the
-denominator is positive. Unknown components remain labeled unknown. Unusual
-totals, including negative impact, require documented manager review.
-
-Original event currencies and amounts are retained. Foreign-currency events
-remain unavailable for converted metrics until a manager documents actual
-provider conversion amounts, date and evidence in both dispute and company
-currencies. Informational Odoo exchange rates are never presented as exact
-provider settlement values. Same-currency amounts must reconcile.
-
-Settlement verification requires explicit complete principal and fee treatment,
-including any genuine verified zero, no pending event verification or missing
-conversion, factual explanation and acknowledgement of unusual totals. Only
-then is final realized loss displayed. New events, reversals and outcome
-corrections reset settlement verification while preserving settlement snapshots.
-Correct Settlement Verification supports documented further investigation.
-These are operational metrics, independent of accounting balances. No journal
-entries, refunds, reconciliations or provider requests are created.
-
-Development commands, actual results, demonstrations, PDF/ZIP files and the
-requirements matrix are retained in
-``.test/048_chargeback_evidence_desk/phase_04/``. See REPORT.rst for executed
-checks and any remaining limitations. Phase 5 dashboards and scheduled reminders,
-and Phase 6 release packaging/store materials, remain future work.
-
-Company PDF business notes and evidence-index notes are copied into new approval
-snapshots. Renew approval to apply later changes; mandatory export protections
-and the evidence index cannot be disabled. Package and external-history provider
-accounts are preserved as immutable snapshots. Once external or financial
-history exists, provider/dispute identity cannot be reassigned to another case.
-A corrected financial event may retain the real provider identifier after its
-related original is reversed/rejected; only one active event for that provider
-identifier can exist. Original amounts, actor/time and verification remain in
-history.
-
-
-Phase 5 - operational dashboard and internal reminders
-------------------------------------------------------
-The dashboard is the application landing page. It validates filters server-side,
-retains all-open urgent queues outside the received-date reporting cohort, uses
-currency-safe verified financial totals, and links exact contributing records.
-Company policy controls internal deadline, missing evidence, submission, reviewer
-and financial follow-up. Protected history and case locking prevent duplicate
-reminders. Operational closure does not fabricate recovered funds.
-
-Managers can generate a real internal management PDF and focused safe UTF-8 CSVs.
-Graph/pivot case-count analysis avoids invalid mixed-currency sum measures.
-Reason labels retain a case/approval classification snapshot. Stored outcome and
-settlement projections support grouping without writes during dashboard reads.
-
-See USER_GUIDE.rst for the complete functional draft, supported scope limits,
-financial definitions, role/company behavior and troubleshooting. Phase 5
-development evidence, commands, traceability, actual test counts and known
-limitations are in .test/048_chargeback_evidence_desk/phase_05/REPORT.rst.
-The optional synthetic dataset is explicitly restricted to the isolated test
-namespace and is never loaded automatically into a customer database.
-Phase 6 store materials, customer packaging and release approval remain pending.
+For support, send the addon version, Odoo version/edition, affected workflow,
+reproduction steps and anonymized error text to patelyash.gokul@gmail.com. Exclude
+credentials, card data and genuine customer evidence. No response-time SLA or
+outcome guarantee is included. See LICENSE and COPYRIGHT for distribution terms.

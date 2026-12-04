@@ -1,4 +1,4 @@
-Chargeback Evidence Desk — functional documentation draft
+Chargeback Evidence Desk - Customer User Guide
 =========================================================
 
 Scope and installation
@@ -195,5 +195,12 @@ For PDF problems, check the installed Odoo rendering engine and fonts.
 There is no payment provider API integration, automatic external submission,
 automatic refund, automatic accounting entry, bank reconciliation, document
 authenticity certification or guarantee of dispute success. Merchants must
-verify provider-specific requirements. This is a functional draft; store
-materials, final customer ZIP and release approval belong to Phase 6.
+verify provider-specific requirements.
+
+Uninstall and support
+---------------------
+Uninstall removes module-owned dispute history and supporting application records.
+Reinstallation does not restore them. Back up both database and filestore first.
+Support: Golok Technology, patelyash.gokul@gmail.com. Provide the version, workflow
+and anonymized reproduction steps; never send credentials, card data or genuine
+customer evidence in an initial support request.
